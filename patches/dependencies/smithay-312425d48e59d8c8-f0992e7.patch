@@ -1,0 +1,49 @@
+diff --git a/src/backend/egl/ffi.rs b/src/backend/egl/ffi.rs
+index c59851f7..ed01a545 100644
+--- a/src/backend/egl/ffi.rs
++++ b/src/backend/egl/ffi.rs
+@@ -145,7 +145,14 @@ pub mod egl {
+     use std::sync::{LazyLock, Once};
+ 
+     pub static LIB: LazyLock<Library> =
+-        LazyLock::new(|| unsafe { Library::new("libEGL.so.1") }.expect("Failed to load LibEGL"));
++        LazyLock::new(|| {
++            let name = if cfg!(target_os = "openbsd") {
++                "libEGL.so"
++            } else {
++                "libEGL.so.1"
++            };
++            unsafe { Library::new(name) }.expect("Failed to load LibEGL")
++        });
+ 
+     pub static LOAD: Once = Once::new();
+     pub static DEBUG: Once = Once::new();
+diff --git a/src/wayland/drm_syncobj/mod.rs b/src/wayland/drm_syncobj/mod.rs
+index b5eaefba..8de74a05 100644
+--- a/src/wayland/drm_syncobj/mod.rs
++++ b/src/wayland/drm_syncobj/mod.rs
+@@ -67,6 +67,7 @@ pub use sync_point::*;
+ /// Test if DRM device supports `syncobj_eventfd`.
+ // Similar to test used in Mutter
+ pub fn supports_syncobj_eventfd(device: &DrmDeviceFd) -> bool {
++    if cfg!(target_os = "openbsd") { return false; }
+     // Pass device as placeholder for eventfd as well, since `drm_ffi` requires
+     // a valid fd.
+     match drm_ffi::syncobj::eventfd(device.as_fd(), 0, 0, device.as_fd(), false) {
+diff --git a/src/wayland/drm_syncobj/sync_point.rs b/src/wayland/drm_syncobj/sync_point.rs
+index 1caca28b..a21d9cf9 100644
+--- a/src/wayland/drm_syncobj/sync_point.rs
++++ b/src/wayland/drm_syncobj/sync_point.rs
+@@ -113,7 +113,12 @@ pub struct DrmSyncPoint {
+ }
+ 
+ impl DrmSyncPoint {
++   #[cfg(target_os = "openbsd")]
++   pub fn eventfd(&self) -> io::Result<Arc<OwnedFd>> {
++         Err(io::ErrorKind::Unsupported.into())
++   }
+     /// Create an eventfd that will be signaled by the syncpoint
++   #[cfg(not(target_os = "openbsd"))]
+     pub fn eventfd(&self) -> io::Result<Arc<OwnedFd>> {
+         let fd = rustix::event::eventfd(
+             0,

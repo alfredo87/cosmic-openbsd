@@ -1,0 +1,26 @@
+diff --git a/cosmic-settings/src/main.rs b/cosmic-settings/src/main.rs
+index 7a39baf..60031d3 100644
+--- a/cosmic-settings/src/main.rs
++++ b/cosmic-settings/src/main.rs
+@@ -7,7 +7,7 @@
+ #![allow(clippy::cast_lossless)]
+ #![allow(clippy::too_many_lines)]
+ 
+-#[cfg(not(any(feature = "systemd", feature = "openrc")))]
++#[cfg(all(feature = "page-bluetooth", not(any(feature = "systemd", feature = "openrc"))))]
+ compile_error!(
+     "At least one service manager feature must be enabled. \
+      Enable 'systemd' or 'openrc' for bluetooth service management."
+diff --git a/cosmic-settings/src/service_manager.rs b/cosmic-settings/src/service_manager.rs
+index 2090fe8..a4d4eed 100644
+--- a/cosmic-settings/src/service_manager.rs
++++ b/cosmic-settings/src/service_manager.rs
+@@ -318,7 +318,7 @@ pub fn detect_service_manager(
+     }
+ 
+     {
+-        let mut checked = Vec::new();
++        let mut checked: Vec<&str> =Vec::new();
+         #[cfg(feature = "systemd")]
+         checked.push("systemd (/run/systemd/system)");
+         #[cfg(feature = "openrc")]

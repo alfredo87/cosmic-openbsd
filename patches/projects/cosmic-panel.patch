@@ -1,0 +1,74 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index b16c850..e2f3b49 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -742,6 +742,7 @@ dependencies = [
+  "smallvec",
+  "smithay",
+  "smithay-client-toolkit",
++ "tempfile",
+  "tiny-skia",
+  "tokio",
+  "tracing",
+diff --git a/cosmic-panel-bin/Cargo.toml b/cosmic-panel-bin/Cargo.toml
+index cd0889f..ac6cf30 100644
+--- a/cosmic-panel-bin/Cargo.toml
++++ b/cosmic-panel-bin/Cargo.toml
+@@ -73,3 +73,6 @@ zbus = { version = "5.15", features = ["tokio", "p2p"] }
+ ordered-stream = "0.2.0"
+ futures = "0.3.31"
+ smallvec = "1.15.1"
++
++[target.'cfg(not(target_os = "linux"))'.dependencies]
++tempfile = "3.27.0"
+diff --git a/cosmic-panel-bin/src/main.rs b/cosmic-panel-bin/src/main.rs
+index 9dca87d..82bebde 100644
+--- a/cosmic-panel-bin/src/main.rs
++++ b/cosmic-panel-bin/src/main.rs
+@@ -82,6 +82,7 @@ fn main() -> Result<()> {
+         tracing_subscriber::registry().with(fmt_layer).with(filter_layer).init();
+     }
+ 
++    #[cfg(not(target_os = "openbsd"))]
+     log_panics::init();
+ 
+     let arg = std::env::args().nth(1);
+diff --git a/cosmic-panel-bin/src/xdg_shell_wrapper/client/handlers/wp_security_context.rs b/cosmic-panel-bin/src/xdg_shell_wrapper/client/handlers/wp_security_context.rs
+index 74c0a55..41edecc 100644
+--- a/cosmic-panel-bin/src/xdg_shell_wrapper/client/handlers/wp_security_context.rs
++++ b/cosmic-panel-bin/src/xdg_shell_wrapper/client/handlers/wp_security_context.rs
+@@ -1,3 +1,4 @@
++#[cfg(target_os = "linux")]
+ use std::os::linux::net::SocketAddrExt;
+ use std::os::unix::io::AsFd;
+ use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
+@@ -52,7 +53,20 @@ impl SecurityContextManager {
+         // create a close fd that we can use to close the listener
+         let (close_fd_ours, close_fd) = smithay::reexports::rustix::pipe::pipe()?;
+         let s: String = Alphanumeric.sample_string(&mut rand::rng(), 50);
++        #[cfg(target_os = "linux")]
+         let addr = SocketAddr::from_abstract_name(s)?;
++
++        #[cfg(not(target_os = "linux"))]
++        use std::os::unix::fs::PermissionsExt;
++
++        #[cfg(not(target_os = "linux"))]
++        let dir = tempfile::Builder::new()
++            .rand_bytes(32)
++            .permissions(std::fs::Permissions::from_mode(0o700))
++            .tempdir_in("/tmp")?;
++
++        #[cfg(not(target_os = "linux"))]
++        let addr = SocketAddr::from_pathname(dir.path().join(s))?;
+         // this also listens on the socket
+         let listener = UnixListener::bind_addr(&addr)?;
+         let wp_security_context: WpSecurityContextV1 = self.manager.create_listener(
+@@ -62,6 +76,8 @@ impl SecurityContextManager {
+             SecurityContext { conn: Arc::new(Mutex::new(None)) },
+         );
+         let conn = UnixStream::connect_addr(&addr)?;
++        #[cfg(not(target_os = "linux"))]
++        dir.close()?;
+         // XXX make sure no one else can connect to the listener
+         drop(close_fd_ours);
+ 

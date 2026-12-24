@@ -1,0 +1,83 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 1b2cdd5..e68bc86 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -167,16 +167,6 @@ dependencies = [
+  "futures-micro",
+ ]
+ 
+-[[package]]
+-name = "async-pidfd"
+-version = "0.1.5"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "958321a23896f573a3f1809437af5816f3bc90dd2d5ffe8b1cd5645f42230c17"
+-dependencies = [
+- "async-io",
+- "libc",
+-]
+-
+ [[package]]
+ name = "async-process"
+ version = "2.5.0"
+@@ -1691,7 +1681,6 @@ name = "pop-launcher-plugins"
+ version = "1.2.4"
+ dependencies = [
+  "anyhow",
+- "async-pidfd",
+  "bytes",
+  "cosmic-client-toolkit",
+  "dirs 6.0.0",
+diff --git a/bin/src/main.rs b/bin/src/main.rs
+index 1d786d8..ece6719 100644
+--- a/bin/src/main.rs
++++ b/bin/src/main.rs
+@@ -27,7 +27,6 @@ async fn main() {
+             "files" => plugins::files::main().await,
+             "pop-launcher" => service::main().await,
+             "pop-shell" => plugins::pop_shell::main().await,
+-            "pulse" => plugins::pulse::main().await,
+             "recent" => plugins::recent::main().await,
+             "scripts" => plugins::scripts::main().await,
+             "terminal" => plugins::terminal::main().await,
+diff --git a/plugins/Cargo.toml b/plugins/Cargo.toml
+index a9b9d1a..320b4bf 100644
+--- a/plugins/Cargo.toml
++++ b/plugins/Cargo.toml
+@@ -7,7 +7,6 @@ edition.workspace = true
+ publish = false
+ 
+ [dependencies]
+-async-pidfd = "0.1.5"
+ fork = "0.2.0"
+ freedesktop-desktop-entry = "0.7.19"
+ human_format = "1.1.0"
+diff --git a/plugins/src/lib.rs b/plugins/src/lib.rs
+index dd26932..c8611f9 100644
+--- a/plugins/src/lib.rs
++++ b/plugins/src/lib.rs
+@@ -7,7 +7,6 @@ pub mod desktop_entries;
+ pub mod files;
+ pub mod find;
+ pub mod pop_shell;
+-pub mod pulse;
+ pub mod recent;
+ pub mod scripts;
+ pub mod terminal;
+diff --git a/service/src/lib.rs b/service/src/lib.rs
+index ecb679d..bf5dc30 100644
+--- a/service/src/lib.rs
++++ b/service/src/lib.rs
+@@ -43,11 +43,11 @@ pub struct Args {
+     pub max_files: usize,
+ 
+     /// Max number of open windows in a response.
+-    #[arg(short, long, default_value_t = 8)]
++    #[arg(long, default_value_t = 8)]
+     pub max_open: usize,
+ 
+     /// Max number of generic items in a response.
+-    #[arg(short, long, default_value_t = 8)]
++    #[arg(long, default_value_t = 8)]
+     pub max_search: usize,
+ }
+ 

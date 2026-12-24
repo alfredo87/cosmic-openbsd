@@ -1,0 +1,55 @@
+diff --git a/wgpu/src/window.rs b/wgpu/src/window.rs
+index af90dd78..628856fd 100644
+--- a/wgpu/src/window.rs
++++ b/wgpu/src/window.rs
+@@ -14,7 +14,7 @@ use rustix::fs::{major, minor};
+ use std::{fs::File, io::Read, path::PathBuf};
+ 
+ #[cfg(all(unix, not(target_os = "macos"), not(target_os = "redox")))]
+-fn ids_from_dev(dev: u64) -> Option<(u16, u16)> {
++fn ids_from_dev(dev: rustix::fs::Dev) -> Option<(u16, u16)> {
+     let path = PathBuf::from(format!(
+         "/sys/dev/char/{}:{}/device",
+         major(dev),
+diff --git a/wgpu/src/window/x11.rs b/wgpu/src/window/x11.rs
+index a1508134..6c24bf57 100644
+--- a/wgpu/src/window/x11.rs
++++ b/wgpu/src/window/x11.rs
+@@ -149,7 +149,7 @@ pub fn get_x11_device_ids<W: Window>(window: &W) -> Option<(u16, u16)> {
+                                         // Hack (u64 as u64) for E2K CPU architecture
+                                         #[allow(clippy::unnecessary_cast)]
+                                         let dev = stat.st_rdev as u64;
+-                                        return super::ids_from_dev(dev);
++                                        return dev.try_into().ok().and_then(super::ids_from_dev);
+                                     }
+                                 }
+                             }
+@@ -172,6 +172,6 @@ pub fn get_x11_device_ids<W: Window>(window: &W) -> Option<(u16, u16)> {
+         // Hack (u64 as u64) for E2K CPU architecture
+         #[allow(clippy::unnecessary_cast)]
+         let dev = stat.st_rdev as u64;
+-        super::ids_from_dev(dev)
++        dev.try_into().ok().and_then(super::ids_from_dev)
+     }
+ }
+diff --git a/winit/src/conversion.rs b/winit/src/conversion.rs
+index 8ce3ed66..984ba948 100644
+--- a/winit/src/conversion.rs
++++ b/winit/src/conversion.rs
+@@ -124,13 +124,13 @@ pub fn window_attributes(
+         target_os = "openbsd"
+     ))]
+     {
+-        use ::winit::platform::wayland::WindowAttributesExtWayland;
++        use ::winit::platform::wayland::WindowAttributesWayland;
+ 
+         if let Some(id) = _id {
+             attributes = attributes.with_platform_attributes(Box::new(
+                 WindowAttributesWayland::default().with_name(
+-                    &settings.platform_specific.application_id,
+-                    &settings.platform_specific.application_id,
++                    id.clone(),
++                    id.clone(),
+                 ),
+             ));
+         }

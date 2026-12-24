@@ -1,0 +1,21 @@
+diff --git a/winit/src/conversion.rs b/winit/src/conversion.rs
+index 8ce3ed66..5d85c15c 100644
+--- a/winit/src/conversion.rs
++++ b/winit/src/conversion.rs
+@@ -124,13 +124,13 @@ pub fn window_attributes(
+         target_os = "openbsd"
+     ))]
+     {
+-        use ::winit::platform::wayland::WindowAttributesExtWayland;
++        use ::winit::platform::wayland::WindowAttributesWayland;
+ 
+         if let Some(id) = _id {
+             attributes = attributes.with_platform_attributes(Box::new(
+                 WindowAttributesWayland::default().with_name(
+-                    &settings.platform_specific.application_id,
+-                    &settings.platform_specific.application_id,
++		id.clone(),
++		id.clone(),
+                 ),
+             ));
+         }
