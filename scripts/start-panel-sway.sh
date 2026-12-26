@@ -16,7 +16,7 @@ echo "Testing private Mesa at $MESA" > "$HOME/cosmic-panel.log"
 dbus-run-session -- env \
     LD_LIBRARY_PATH="$MESA/lib" \
     LIBGL_DRIVERS_PATH="$MESA/lib/dri" \
-    ./target/debug/cosmic-panel >> "$HOME/cosmic-panel.log" 2>&1
+    python3 "$HOME/.local/bin/cosmic-session-openbsd.py" >> "$HOME/cosmic-panel.log" 2>&1
 
 rc=$?
 echo "Panel exit status: $rc" >> "$HOME/cosmic-panel.log"

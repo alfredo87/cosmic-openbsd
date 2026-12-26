@@ -1,0 +1,1261 @@
+diff --git a/src/app/action.rs b/src/app/action.rs
+index a3b9dd6..079c7b1 100644
+--- a/src/app/action.rs
++++ b/src/app/action.rs
+@@ -5,7 +5,7 @@ use crate::config::CosmicTk;
+ use crate::theme::Theme;
+ use crate::widget::nav_bar;
+ use crate::{keyboard_nav, surface};
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ use cctk::sctk::reexports::csd_frame::{WindowManagerCapabilities, WindowState};
+ use cosmic_theme::ThemeMode;
+ 
+@@ -71,10 +71,10 @@ pub enum Action {
+     /// Updates the tracked window geometry.
+     WindowResize(iced::window::Id, f32, f32),
+     /// Tracks updates to window state.
+-    #[cfg(all(feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     WindowState(iced::window::Id, WindowState),
+     /// Capabilities the window manager supports
+-    #[cfg(all(feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     WmCapabilities(iced::window::Id, WindowManagerCapabilities),
+     #[cfg(feature = "xdg-portal")]
+     DesktopSettings(crate::theme::portal::Desktop),
+diff --git a/src/app/cosmic.rs b/src/app/cosmic.rs
+index ed81d41..bd4ab77 100644
+--- a/src/app/cosmic.rs
++++ b/src/app/cosmic.rs
+@@ -6,20 +6,20 @@ use std::collections::HashMap;
+ use std::sync::Arc;
+ 
+ use super::{Action, Application, ApplicationExt, Subscription};
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ use crate::core::Auto;
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ use crate::surface::action::LiveSettings;
+ use crate::theme::{THEME, Theme, ThemeType};
+ use crate::{Core, Element, keyboard_nav};
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ use cctk::sctk::reexports::csd_frame::{WindowManagerCapabilities, WindowState};
+ use cosmic_theme::ThemeMode;
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ use enumflags2::BitFlags;
+-#[cfg(not(any(feature = "multi-window", feature = "wayland", target_os = "linux")))]
++#[cfg(not(any(feature = "multi-window", feature = "wayland", any(target_os = "linux", target_os = "openbsd"))))]
+ use iced::Application as IcedApplication;
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ use iced::event::wayland;
+ use iced::{Task, theme, window};
+ use iced_futures::event::listen_with;
+@@ -158,7 +158,7 @@ where
+     ) -> iced::Task<crate::Action<T::Message>> {
+         #[cfg(feature = "surface-message")]
+         match _surface_message {
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             crate::surface::Action::AppSubsurface(settings, live_settings, view) => {
+                 let Some(settings) = std::sync::Arc::try_unwrap(settings)
+                     .ok()
+@@ -185,7 +185,7 @@ where
+                 });
+                 self.get_subsurface(settings, view.map(|v| *v))
+             }
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             crate::surface::Action::Subsurface(settings, live_settings, view) => {
+                 let Some(settings) = std::sync::Arc::try_unwrap(settings)
+                     .ok()
+@@ -212,7 +212,7 @@ where
+                     self.get_subsurface(settings, None)
+                 }
+             }
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             crate::surface::Action::AppPopup(settings, live_settings, view) => {
+                 let Some(settings) = std::sync::Arc::try_unwrap(settings)
+                     .ok()
+@@ -249,11 +249,11 @@ where
+ 
+                 self.get_popup(settings, *live_settings, view.map(|v| *v))
+             }
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             crate::surface::Action::DestroyPopup(id) => {
+                 iced_winit::commands::popup::destroy_popup(id)
+             }
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             crate::surface::Action::DestroyTooltipPopup => {
+                 #[cfg(feature = "applet")]
+                 {
+@@ -264,11 +264,11 @@ where
+                     Task::none()
+                 }
+             }
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             crate::surface::Action::DestroySubsurface(id) => {
+                 iced_winit::commands::subsurface::destroy_subsurface(id)
+             }
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             crate::surface::Action::DestroyWindow(id) => iced::window::close(id),
+             crate::surface::Action::ResponsiveMenuBar {
+                 menu_bar,
+@@ -279,7 +279,7 @@ where
+                 core.menu_bars.insert(menu_bar, (limits, size));
+                 iced::Task::none()
+             }
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             crate::surface::Action::Popup(settings, live_settings, view) => {
+                 let Some(settings) = std::sync::Arc::try_unwrap(settings)
+                     .ok()
+@@ -318,7 +318,7 @@ where
+                     self.get_popup(settings, live_settings, None)
+                 }
+             }
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             crate::surface::Action::AppWindow(id, settings, live_settings, view) => {
+                 let Some(settings) = std::sync::Arc::try_unwrap(settings).ok().and_then(|s| {
+                     s.downcast::<Box<dyn Fn(&mut T) -> iced::window::Settings + Send + Sync>>()
+@@ -356,7 +356,7 @@ where
+ 
+                 self.get_window(id, settings, *live_settings, view.map(|v| *v))
+             }
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             crate::surface::Action::Window(id, settings, live_settings, view) => {
+                 let Some(settings) = std::sync::Arc::try_unwrap(settings).ok().and_then(|s| {
+                     s.downcast::<Box<dyn Fn() -> iced::window::Settings + Send + Sync>>()
+@@ -413,7 +413,7 @@ where
+             crate::surface::Action::Task(f) => {
+                 f().map(|sm| crate::Action::Cosmic(Action::Surface(sm)))
+             }
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             crate::surface::Action::AppLayerShell(settings, live_settings, view) => {
+                 let Some(settings) = std::sync::Arc::try_unwrap(settings)
+                     .ok()
+@@ -451,7 +451,7 @@ where
+ 
+                 self.get_layer_shell(settings, *live_settings, view.map(|v| *v))
+             }
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             crate::surface::Action::LayerShell(settings, live_settings, view) => {
+                 let Some(settings) = std::sync::Arc::try_unwrap(settings)
+                     .ok()
+@@ -491,7 +491,7 @@ where
+                     self.get_layer_shell(settings, live_settings, None)
+                 }
+             }
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             crate::surface::Action::DestroyLayerShell(id) => {
+                 iced_winit::commands::layer_surface::destroy_layer_surface(id)
+             }
+@@ -579,7 +579,7 @@ where
+                 }
+                 iced::Event::Window(window::Event::Focused) => return Some(Action::Focus(id)),
+                 iced::Event::Window(window::Event::Unfocused) => return Some(Action::Unfocus(id)),
+-                #[cfg(all(feature = "wayland", target_os = "linux"))]
++                #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+                 iced::Event::PlatformSpecific(iced::event::PlatformSpecific::Wayland(event)) => {
+                     match event {
+                         wayland::Event::Popup(wayland::PopupEvent::Done, _, id)
+@@ -592,7 +592,7 @@ where
+                         ) => {
+                             return Some(Action::SuggestedBounds(b));
+                         }
+-                        #[cfg(all(feature = "wayland", target_os = "linux"))]
++                        #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+                         wayland::Event::Window(iced::event::wayland::WindowEvent::WindowState(
+                             s,
+                         )) => {
+@@ -762,7 +762,7 @@ impl<T: Application> Cosmic<T> {
+     fn cosmic_update(&mut self, message: Action) -> iced::Task<crate::Action<T::Message>> {
+         match message {
+             Action::WindowMaximized(id, maximized) => {
+-                #[cfg(not(all(feature = "wayland", target_os = "linux")))]
++                #[cfg(not(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"))))]
+                 if self
+                     .app
+                     .core()
+@@ -792,7 +792,7 @@ impl<T: Application> Cosmic<T> {
+                 });
+             }
+ 
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             Action::WindowState(id, state) => {
+                 if self
+                     .app
+@@ -824,7 +824,7 @@ impl<T: Application> Cosmic<T> {
+                 }
+             }
+ 
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             Action::WmCapabilities(id, capabilities) => {
+                 if self
+                     .app
+@@ -911,7 +911,7 @@ impl<T: Application> Cosmic<T> {
+                 guard.transparent = new_blur;
+                 drop(guard);
+ 
+-                #[cfg(all(feature = "wayland", target_os = "linux"))]
++                #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+                 {
+                     let core = self.app.core();
+                     let mut cmds = Vec::with_capacity(1 + self.surface_views.len());
+@@ -986,7 +986,7 @@ impl<T: Application> Cosmic<T> {
+                         cosmic_theme.set_theme(new_theme.theme_type);
+                         cosmic_theme.transparent = new_blur;
+ 
+-                        #[cfg(all(feature = "wayland", target_os = "linux"))]
++                        #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+                         {
+                             use iced_winit::platform_specific::commands::corner_radius::corner_radius;
+ 
+@@ -1119,7 +1119,7 @@ impl<T: Application> Cosmic<T> {
+                         if let ThemeType::System { .. } = cosmic_theme.theme_type {
+                             cosmic_theme.set_theme(new_theme.theme_type);
+                             cosmic_theme.transparent = new_blur;
+-                            #[cfg(all(feature = "wayland", target_os = "linux"))]
++                            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+                             {
+                                 use iced_winit::platform_specific::commands::corner_radius::corner_radius;
+ 
+@@ -1193,7 +1193,7 @@ impl<T: Application> Cosmic<T> {
+                     // Unminimize window before requesting to activate it.
+                     let mut task = iced_runtime::window::minimize(id, false);
+ 
+-                    #[cfg(all(feature = "wayland", target_os = "linux"))]
++                    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+                     {
+                         task = task.chain(
+                             iced_winit::platform_specific::commands::activation::activate(
+@@ -1204,7 +1204,7 @@ impl<T: Application> Cosmic<T> {
+                         );
+                     }
+ 
+-                    #[cfg(not(all(feature = "wayland", target_os = "linux")))]
++                    #[cfg(not(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"))))]
+                     {
+                         task = task.chain(iced_runtime::window::gain_focus(id));
+                     }
+@@ -1301,7 +1301,7 @@ impl<T: Application> Cosmic<T> {
+                         // Only apply update if the theme is set to load a system theme
+                         if let ThemeType::System { theme: _, .. } = cosmic_theme.theme_type {
+                             let mut cmds = Vec::with_capacity(1);
+-                            #[cfg(all(feature = "wayland", target_os = "linux"))]
++                            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+                             {
+                                 let blur = if cosmic_theme.transparent {
+                                     iced::window::enable_blur
+@@ -1382,7 +1382,7 @@ impl<T: Application> Cosmic<T> {
+                     feature = "wayland",
+                     feature = "multi-window",
+                     feature = "surface-message",
+-                    target_os = "linux"
++                    any(target_os = "linux", target_os = "openbsd")
+                 ))]
+                 if let Some((
+                     parent,
+@@ -1428,7 +1428,7 @@ impl<T: Application> Cosmic<T> {
+                 core.applet.suggested_bounds = b;
+             }
+             Action::Opened(id) => {
+-                #[cfg(all(feature = "wayland", target_os = "linux"))]
++                #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+                 {
+                     use iced_winit::platform_specific::commands::corner_radius::corner_radius;
+ 
+@@ -1511,7 +1511,7 @@ impl<T: Application> Cosmic<T> {
+                 }
+                 return iced_runtime::window::run_with_handle(id, init_windowing_system);
+             }
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             Action::BlurEnabled => {
+                 // TODO do this after blur event confirms support instead of for all wayland windows
+                 self.blur_enabled = true;
+@@ -1591,7 +1591,7 @@ impl<App: Application> Cosmic<App> {
+                 if matches!(id_wrapper, SurfaceIdWrapper::Window(_)) {
+                     window::enable_blur(id)
+                 } else {
+-                    #[cfg(all(feature = "wayland", feature = "winit", target_os = "linux"))]
++                    #[cfg(all(feature = "wayland", feature = "winit", any(target_os = "linux", target_os = "openbsd")))]
+                     {
+                         iced_winit::commands::blur::blur(
+                             id,
+@@ -1602,7 +1602,7 @@ impl<App: Application> Cosmic<App> {
+                         )
+                         .discard()
+                     }
+-                    #[cfg(not(all(feature = "wayland", feature = "winit", target_os = "linux")))]
++                    #[cfg(not(all(feature = "wayland", feature = "winit", any(target_os = "linux", target_os = "openbsd"))))]
+                     {
+                         iced::window::enable_blur(id)
+                     }
+@@ -1610,11 +1610,11 @@ impl<App: Application> Cosmic<App> {
+             } else if matches!(id_wrapper, SurfaceIdWrapper::Window(_)) {
+                 window::disable_blur(id)
+             } else {
+-                #[cfg(all(feature = "wayland", feature = "winit", target_os = "linux"))]
++                #[cfg(all(feature = "wayland", feature = "winit", any(target_os = "linux", target_os = "openbsd")))]
+                 {
+                     iced_winit::commands::blur::blur(id, None).discard()
+                 }
+-                #[cfg(not(all(feature = "wayland", feature = "winit", target_os = "linux")))]
++                #[cfg(not(all(feature = "wayland", feature = "winit", any(target_os = "linux", target_os = "openbsd"))))]
+                 {
+                     iced::window::disable_blur(id)
+                 }
+@@ -1624,7 +1624,7 @@ impl<App: Application> Cosmic<App> {
+             cmds.push(if matches!(id_wrapper, SurfaceIdWrapper::Window(_)) {
+                 window::enable_blur(id)
+             } else {
+-                #[cfg(all(feature = "wayland", feature = "winit", target_os = "linux"))]
++                #[cfg(all(feature = "wayland", feature = "winit", any(target_os = "linux", target_os = "openbsd")))]
+                 {
+                     iced_winit::commands::blur::blur(
+                         id,
+@@ -1635,13 +1635,13 @@ impl<App: Application> Cosmic<App> {
+                     )
+                     .discard()
+                 }
+-                #[cfg(not(all(feature = "wayland", feature = "winit", target_os = "linux")))]
++                #[cfg(not(all(feature = "wayland", feature = "winit", any(target_os = "linux", target_os = "openbsd"))))]
+                 {
+                     iced::window::enable_blur(id)
+                 }
+             });
+         }
+-        #[cfg(all(feature = "wayland", feature = "winit", target_os = "linux"))]
++        #[cfg(all(feature = "wayland", feature = "winit", any(target_os = "linux", target_os = "openbsd")))]
+         if let Some(corners) = live_settings.corners {
+             cmds.push(
+                 iced_winit::commands::corner_radius::corner_radius(id, Some(corners)).discard(),
+@@ -1657,7 +1657,7 @@ impl<App: Application> Cosmic<App> {
+                 );
+             }
+         }
+-        #[cfg(all(feature = "wayland", feature = "winit", target_os = "linux"))]
++        #[cfg(all(feature = "wayland", feature = "winit", any(target_os = "linux", target_os = "openbsd")))]
+         if let (SurfaceIdWrapper::LayerSurface(id), Some(padding)) =
+             (id_wrapper, live_settings.padding)
+         {
+@@ -1668,7 +1668,7 @@ impl<App: Application> Cosmic<App> {
+         Task::batch(cmds)
+     }
+ 
+-    #[cfg(all(feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     /// Create a subsurface
+     pub fn get_subsurface(
+         &mut self,
+@@ -1700,7 +1700,7 @@ impl<App: Application> Cosmic<App> {
+         Task::batch([live_settings_task, get_subsurface(settings)])
+     }
+ 
+-    #[cfg(all(feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     /// Create a subsurface
+     pub fn get_popup(
+         &mut self,
+@@ -1728,7 +1728,7 @@ impl<App: Application> Cosmic<App> {
+         live_settings_task.chain(get_popup(settings)).discard()
+     }
+ 
+-    #[cfg(all(feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     /// Create a window surface
+     pub fn get_window(
+         &mut self,
+@@ -1765,7 +1765,7 @@ impl<App: Application> Cosmic<App> {
+         ])
+     }
+ 
+-    #[cfg(all(feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     pub fn get_layer_shell(
+         &mut self,
+         settings: iced_runtime::platform_specific::wayland::layer_surface::SctkLayerSurfaceSettings,
+@@ -1794,7 +1794,7 @@ impl<App: Application> Cosmic<App> {
+     }
+ }
+ 
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ fn corners(
+     surface_type: SurfaceIdWrapper,
+     rounded: bool,
+diff --git a/src/app/mod.rs b/src/app/mod.rs
+index 5ead69f..e6b81c9 100644
+--- a/src/app/mod.rs
++++ b/src/app/mod.rs
+@@ -393,7 +393,7 @@ where
+         #[cfg(all(
+             feature = "multi-window",
+             feature = "wayland",
+-            target_os = "linux",
++            any(target_os = "linux", target_os = "openbsd"),
+             feature = "winit",
+             feature = "surface-message"
+         ))]
+diff --git a/src/app/settings.rs b/src/app/settings.rs
+index 5c903f0..eb2b621 100644
+--- a/src/app/settings.rs
++++ b/src/app/settings.rs
+@@ -16,7 +16,7 @@ pub struct Settings {
+     pub(crate) antialiasing: bool,
+ 
+     /// Autosize the window to fit its contents
+-    #[cfg(all(feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     pub(crate) autosize: bool,
+ 
+     /// Set the application to not create a main window
+@@ -80,7 +80,7 @@ impl Default for Settings {
+     fn default() -> Self {
+         Self {
+             antialiasing: true,
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             autosize: false,
+             no_main_window: false,
+             client_decorations: true,
+diff --git a/src/core.rs b/src/core.rs
+index b2bf869..de48749 100644
+--- a/src/core.rs
++++ b/src/core.rs
+@@ -521,7 +521,7 @@ impl Core {
+         crate::command::toggle_maximize(id)
+     }
+ 
+-    #[cfg(all(feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     pub fn sync_window_border_radii_to_theme(&self) -> bool {
+         match self.app_type {
+             AppType::Window => self.auto_corner_radius.contains(Auto::Window),
+@@ -591,7 +591,7 @@ impl Core {
+ 
+     /// Calculate suggested corners for each app type main window
+     #[must_use]
+-    #[cfg(all(feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     pub fn corners(
+         &self,
+         theme: &Theme,
+diff --git a/src/lib.rs b/src/lib.rs
+index c1646e2..d4ea90c 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -162,7 +162,7 @@ pub(crate) mod malloc;
+ pub mod process;
+ 
+ #[doc(inline)]
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ pub use cctk;
+ 
+ pub mod surface;
+diff --git a/src/surface/action.rs b/src/surface/action.rs
+index 493c9ad..deb31dc 100644
+--- a/src/surface/action.rs
++++ b/src/surface/action.rs
+@@ -6,33 +6,33 @@ use super::Action;
+ use crate::Application;
+ 
+ use iced::{Rectangle, window};
+-#[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+ use iced_runtime::platform_specific::wayland::CornerRadius;
+-#[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+ use iced_runtime::platform_specific::wayland::layer_surface::IcedMargin;
+ use std::any::Any;
+ use std::sync::Arc;
+ 
+ /// Used to produce a destroy popup message from within a widget.
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ #[must_use]
+ pub fn destroy_popup(id: iced_core::window::Id) -> Action {
+     Action::DestroyPopup(id)
+ }
+ 
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ #[must_use]
+ pub fn destroy_subsurface(id: iced_core::window::Id) -> Action {
+     Action::DestroySubsurface(id)
+ }
+ 
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ #[must_use]
+ pub fn destroy_window(id: iced_core::window::Id) -> Action {
+     Action::DestroyWindow(id)
+ }
+ 
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ #[must_use]
+ pub fn destroy_layer_shell(id: iced_core::window::Id) -> Action {
+     Action::DestroyLayerShell(id)
+@@ -40,17 +40,17 @@ pub fn destroy_layer_shell(id: iced_core::window::Id) -> Action {
+ 
+ #[derive(Debug, Default, Copy, Clone)]
+ pub struct LiveSettings {
+-    #[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+     /// Override the surface padding value for the surface type.
+     pub padding: Option<IcedMargin>,
+-    #[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+     /// Override the default corner radius value for the surface type.
+     pub corners: Option<CornerRadius>,
+     /// Override the default blur setting for the surface type.
+     pub blur: Option<bool>,
+ }
+ 
+-#[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+ type BoxedView<App> = Option<
+     Box<
+         dyn Fn(&App) -> crate::Element<'_, crate::Action<<App as Application>::Message>>
+@@ -60,7 +60,7 @@ type BoxedView<App> = Option<
+     >,
+ >;
+ 
+-#[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+ #[must_use]
+ pub fn app_window<App: Application>(
+     live_settings: impl Fn(&App) -> LiveSettings + Send + Sync + 'static,
+@@ -92,7 +92,7 @@ pub fn app_window<App: Application>(
+ }
+ 
+ /// Used to create a window message from within a widget.
+-#[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+ #[must_use]
+ pub fn simple_window<Message: 'static>(
+     live_settings: impl Fn() -> LiveSettings + Send + Sync + 'static,
+@@ -129,7 +129,7 @@ pub fn simple_window<Message: 'static>(
+     )
+ }
+ 
+-#[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+ #[must_use]
+ pub fn app_popup<App: Application>(
+     live_settings: impl Fn(&App) -> LiveSettings + Send + Sync + 'static,
+@@ -162,7 +162,7 @@ pub fn app_popup<App: Application>(
+ }
+ 
+ /// Used to create a subsurface message from within a widget.
+-#[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+ #[must_use]
+ pub fn simple_subsurface<Message: 'static>(
+     settings: impl Fn() -> iced_runtime::platform_specific::wayland::subsurface::SctkSubsurfaceSettings
+@@ -192,7 +192,7 @@ pub fn simple_subsurface<Message: 'static>(
+ }
+ 
+ /// Used to create a popup message from within a widget.
+-#[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+ #[must_use]
+ pub fn simple_popup<Message: 'static>(
+     live_settings: impl Fn() -> LiveSettings + Send + Sync + 'static,
+@@ -228,7 +228,7 @@ pub fn simple_popup<Message: 'static>(
+     )
+ }
+ 
+-#[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+ #[must_use]
+ pub fn subsurface<App: Application>(
+     settings: impl Fn(
+@@ -262,7 +262,7 @@ pub fn subsurface<App: Application>(
+     )
+ }
+ 
+-#[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+ #[must_use]
+ pub fn simple_layer_shell<Message: 'static>(
+     live_settings: impl Fn() -> LiveSettings + Send + Sync + 'static,
+@@ -298,7 +298,7 @@ pub fn simple_layer_shell<Message: 'static>(
+     )
+ }
+ 
+-#[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+ #[must_use]
+ pub fn app_layer_shell<App: Application>(
+     live_settings: impl Fn(&App) -> LiveSettings + Send + Sync + 'static,
+diff --git a/src/surface/mod.rs b/src/surface/mod.rs
+index b3858b9..4f5a173 100644
+--- a/src/surface/mod.rs
++++ b/src/surface/mod.rs
+@@ -2,7 +2,7 @@
+ // SPDX-License-Identifier: MPL-2.0
+ 
+ pub mod action;
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ pub mod corner_radius;
+ 
+ use iced::{Limits, Size, Task};
+diff --git a/src/theme/style/mod.rs b/src/theme/style/mod.rs
+index bc648a7..045e51d 100644
+--- a/src/theme/style/mod.rs
++++ b/src/theme/style/mod.rs
+@@ -32,7 +32,7 @@ mod text_input;
+ #[doc(inline)]
+ pub use self::text_input::TextInput;
+ 
+-#[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+ pub mod tooltip;
+-#[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+ pub use tooltip::Tooltip;
+diff --git a/src/widget/autosize.rs b/src/widget/autosize.rs
+index c52367d..c554e5d 100644
+--- a/src/widget/autosize.rs
++++ b/src/widget/autosize.rs
+@@ -169,7 +169,7 @@ where
+         shell: &mut Shell<'_, Message>,
+         viewport: &Rectangle,
+     ) {
+-        #[cfg(all(feature = "wayland", target_os = "linux"))]
++        #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+         if matches!(
+             event,
+             Event::PlatformSpecific(event::PlatformSpecific::Wayland(
+diff --git a/src/widget/context_menu.rs b/src/widget/context_menu.rs
+index 4b31fc0..d04c999 100644
+--- a/src/widget/context_menu.rs
++++ b/src/widget/context_menu.rs
+@@ -5,7 +5,7 @@
+ 
+ #[cfg(all(
+     feature = "wayland",
+-    target_os = "linux",
++    any(target_os = "linux", target_os = "openbsd"),
+     feature = "winit",
+     feature = "surface-message"
+ ))]
+@@ -66,7 +66,7 @@ pub struct ContextMenu<'a, Message> {
+ impl<Message: Clone + 'static> ContextMenu<'_, Message> {
+     #[cfg(all(
+         feature = "wayland",
+-        target_os = "linux",
++        any(target_os = "linux", target_os = "openbsd"),
+         feature = "winit",
+         feature = "surface-message"
+     ))]
+@@ -393,7 +393,7 @@ impl<Message: 'static + Clone> Widget<Message, crate::Theme, crate::Renderer>
+ 
+                 #[cfg(all(
+                     feature = "wayland",
+-                    target_os = "linux",
++                    any(target_os = "linux", target_os = "openbsd"),
+                     feature = "winit",
+                     feature = "surface-message"
+                 ))]
+@@ -437,7 +437,7 @@ impl<Message: 'static + Clone> Widget<Message, crate::Theme, crate::Renderer>
+                 });
+                 #[cfg(all(
+                     feature = "wayland",
+-                    target_os = "linux",
++                    any(target_os = "linux", target_os = "openbsd"),
+                     feature = "winit",
+                     feature = "surface-message"
+                 ))]
+@@ -459,7 +459,7 @@ impl<Message: 'static + Clone> Widget<Message, crate::Theme, crate::Renderer>
+ 
+                     #[cfg(all(
+                         feature = "wayland",
+-                        target_os = "linux",
++                        any(target_os = "linux", target_os = "openbsd"),
+                         feature = "winit",
+                         feature = "surface-message"
+                     ))]
+@@ -498,7 +498,7 @@ impl<Message: 'static + Clone> Widget<Message, crate::Theme, crate::Renderer>
+     ) -> Option<iced_core::overlay::Element<'b, Message, crate::Theme, crate::Renderer>> {
+         #[cfg(all(
+             feature = "wayland",
+-            target_os = "linux",
++            any(target_os = "linux", target_os = "openbsd"),
+             feature = "winit",
+             feature = "surface-message"
+         ))]
+diff --git a/src/widget/dropdown/mod.rs b/src/widget/dropdown/mod.rs
+index b5fd4c0..e00dc0e 100644
+--- a/src/widget/dropdown/mod.rs
++++ b/src/widget/dropdown/mod.rs
+@@ -50,7 +50,7 @@ pub fn popup_dropdown<
+     let dropdown: Dropdown<'_, S, Message, AppMessage> =
+         Dropdown::new(selections.into(), selected, on_selected);
+ 
+-    #[cfg(all(feature = "winit", feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "winit", feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     let dropdown = dropdown.with_popup(_parent_id, _on_surface_action, _map_action);
+ 
+     dropdown
+diff --git a/src/widget/dropdown/widget.rs b/src/widget/dropdown/widget.rs
+index 79f854f..fe5f7f3 100644
+--- a/src/widget/dropdown/widget.rs
++++ b/src/widget/dropdown/widget.rs
+@@ -60,7 +60,7 @@ where
+     action_map: Option<Arc<dyn Fn(Message) -> AppMessage + 'static + Send + Sync>>,
+     #[setters(strip_option)]
+     window_id: Option<window::Id>,
+-    #[cfg(all(feature = "winit", feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "winit", feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     positioner: iced_runtime::platform_specific::wayland::popup::SctkPositioner,
+ }
+ 
+@@ -96,14 +96,14 @@ where
+             text_line_height: text::LineHeight::Relative(1.2),
+             font: None,
+             window_id: None,
+-            #[cfg(all(feature = "winit", feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "winit", feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             positioner: iced_runtime::platform_specific::wayland::popup::SctkPositioner::default(),
+             on_surface_action: None,
+             action_map: None,
+         }
+     }
+ 
+-    #[cfg(all(feature = "winit", feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "winit", feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     /// Handle dropdown requests for popup creation.
+     /// Intended to be used with [`crate::app::message::get_popup`]
+     pub fn with_popup<NewAppMessage>(
+@@ -154,7 +154,7 @@ where
+         self
+     }
+ 
+-    #[cfg(all(feature = "winit", feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "winit", feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     pub fn with_positioner(
+         mut self,
+         positioner: iced_runtime::platform_specific::wayland::popup::SctkPositioner,
+@@ -268,7 +268,7 @@ where
+             layout,
+             cursor,
+             shell,
+-            #[cfg(all(feature = "winit", feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "winit", feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             self.positioner.clone(),
+             self.on_selected.clone(),
+             self.selected,
+@@ -346,7 +346,7 @@ where
+         viewport: &Rectangle,
+         translation: Vector,
+     ) -> Option<overlay::Element<'b, Message, crate::Theme, crate::Renderer>> {
+-        #[cfg(all(feature = "winit", feature = "wayland", target_os = "linux"))]
++        #[cfg(all(feature = "winit", feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+         if self.window_id.is_some() || self.on_surface_action.is_some() {
+             return None;
+         }
+@@ -545,7 +545,7 @@ pub fn update<
+     layout: Layout<'_>,
+     cursor: mouse::Cursor,
+     shell: &mut Shell<'_, Message>,
+-    #[cfg(all(feature = "winit", feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "winit", feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     positioner: iced_runtime::platform_specific::wayland::popup::SctkPositioner,
+     on_selected: Arc<dyn Fn(usize) -> Message + Send + Sync + 'static>,
+     selected: Option<usize>,
+@@ -571,7 +571,7 @@ pub fn update<
+         *hovered_guard = selected;
+         let id = window::Id::unique();
+         state.popup_id = id;
+-        #[cfg(all(feature = "winit", feature = "wayland", target_os = "linux"))]
++        #[cfg(all(feature = "winit", feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+         if let Some(((on_surface_action, parent), action_map)) = on_surface_action
+             .as_ref()
+             .zip(_window_id)
+@@ -661,7 +661,7 @@ pub fn update<
+         state.close_operation = false;
+         state.is_open.store(false, Ordering::SeqCst);
+         if is_open {
+-            #[cfg(all(feature = "winit", feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "winit", feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             if let Some(ref on_close) = on_surface_action {
+                 shell.publish(on_close(surface::action::destroy_popup(state.popup_id)));
+             }
+@@ -684,7 +684,7 @@ pub fn update<
+                 // Event wasn't processed by overlay, so cursor was clicked either outside it's
+                 // bounds or on the drop-down, either way we close the overlay.
+                 state.is_open.store(false, Ordering::Relaxed);
+-                #[cfg(all(feature = "winit", feature = "wayland", target_os = "linux"))]
++                #[cfg(all(feature = "winit", feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+                 if let Some(on_close) = on_surface_action {
+                     shell.publish(on_close(surface::action::destroy_popup(state.popup_id)));
+                 }
+@@ -729,7 +729,7 @@ pub fn mouse_interaction(layout: Layout<'_>, cursor: mouse::Cursor) -> mouse::In
+     }
+ }
+ 
+-#[cfg(all(feature = "winit", feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "winit", feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ /// Returns the current menu widget of a [`Dropdown`].
+ #[allow(clippy::too_many_arguments)]
+ pub fn menu_widget<
+diff --git a/src/widget/menu/menu_bar.rs b/src/widget/menu/menu_bar.rs
+index fce272e..8ee68a9 100644
+--- a/src/widget/menu/menu_bar.rs
++++ b/src/widget/menu/menu_bar.rs
+@@ -12,7 +12,7 @@ use crate::Renderer;
+ #[cfg(all(
+     feature = "multi-window",
+     feature = "wayland",
+-    target_os = "linux",
++    any(target_os = "linux", target_os = "openbsd"),
+     feature = "winit",
+     feature = "surface-message"
+ ))]
+@@ -195,7 +195,7 @@ pub struct MenuBar<Message> {
+         feature = "multi-window",
+         feature = "wayland",
+         feature = "winit",
+-        target_os = "linux"
++        any(target_os = "linux", target_os = "openbsd")
+     ))]
+     positioner: iced_runtime::platform_specific::wayland::popup::SctkPositioner,
+     pub(crate) on_surface_action:
+@@ -235,7 +235,7 @@ where
+                 feature = "multi-window",
+                 feature = "wayland",
+                 feature = "winit",
+-                target_os = "linux"
++                any(target_os = "linux", target_os = "openbsd")
+             ))]
+             positioner: iced_runtime::platform_specific::wayland::popup::SctkPositioner::default(),
+             on_surface_action: None,
+@@ -334,7 +334,7 @@ where
+         feature = "multi-window",
+         feature = "wayland",
+         feature = "winit",
+-        target_os = "linux"
++        any(target_os = "linux", target_os = "openbsd")
+     ))]
+     pub fn with_positioner(
+         mut self,
+@@ -370,7 +370,7 @@ where
+     #[cfg(all(
+         feature = "multi-window",
+         feature = "wayland",
+-        target_os = "linux",
++        any(target_os = "linux", target_os = "openbsd"),
+         feature = "winit",
+         feature = "surface-message"
+     ))]
+@@ -659,7 +659,7 @@ where
+                         state.open = false;
+                         #[cfg(all(
+                             feature = "wayland",
+-                            target_os = "linux",
++                            any(target_os = "linux", target_os = "openbsd"),
+                             feature = "winit",
+                             feature = "surface-message"
+                         ))]
+@@ -683,7 +683,7 @@ where
+                 #[cfg(all(
+                     feature = "multi-window",
+                     feature = "wayland",
+-                    target_os = "linux",
++                    any(target_os = "linux", target_os = "openbsd"),
+                     feature = "winit",
+                     feature = "surface-message"
+                 ))]
+@@ -698,7 +698,7 @@ where
+                 #[cfg(all(
+                     feature = "multi-window",
+                     feature = "wayland",
+-                    target_os = "linux",
++                    any(target_os = "linux", target_os = "openbsd"),
+                     feature = "winit",
+                     feature = "surface-message"
+                 ))]
+@@ -735,7 +735,7 @@ where
+                 #[cfg(all(
+                     feature = "multi-window",
+                     feature = "wayland",
+-                    target_os = "linux",
++                    any(target_os = "linux", target_os = "openbsd"),
+                     feature = "winit",
+                     feature = "surface-message"
+                 ))]
+@@ -795,7 +795,7 @@ where
+         #[cfg(all(
+             feature = "multi-window",
+             feature = "wayland",
+-            target_os = "linux",
++            any(target_os = "linux", target_os = "openbsd"),
+             feature = "winit",
+             feature = "surface-message"
+         ))]
+diff --git a/src/widget/menu/menu_inner.rs b/src/widget/menu/menu_inner.rs
+index 53c8741..9e87ff9 100644
+--- a/src/widget/menu/menu_inner.rs
++++ b/src/widget/menu/menu_inner.rs
+@@ -9,7 +9,7 @@ use super::menu_tree::MenuTree;
+ #[cfg(all(
+     feature = "multi-window",
+     feature = "wayland",
+-    target_os = "linux",
++    any(target_os = "linux", target_os = "openbsd"),
+     feature = "winit",
+     feature = "surface-message"
+ ))]
+@@ -680,7 +680,7 @@ impl<'b, Message: Clone + 'static> Menu<'b, Message> {
+                             #[cfg(all(
+                                 feature = "multi-window",
+                                 feature = "wayland",
+-                                target_os = "linux",
++                                any(target_os = "linux", target_os = "openbsd"),
+                                 feature = "winit",
+                                 feature = "surface-message"
+                             ))]
+@@ -995,7 +995,7 @@ impl<Message: std::clone::Clone + 'static> Widget<Message, crate::Theme, crate::
+             feature = "wayland",
+             feature = "winit",
+             feature = "surface-message",
+-            target_os = "linux"
++            any(target_os = "linux", target_os = "openbsd")
+         ))]
+         if matches!(WINDOWING_SYSTEM.get(), Some(WindowingSystem::Wayland))
+             && let Some((new_root, new_ms)) = new_root
+@@ -1274,7 +1274,7 @@ pub(crate) fn init_root_menu<Message: Clone>(
+ #[cfg(all(
+     feature = "multi-window",
+     feature = "wayland",
+-    target_os = "linux",
++    any(target_os = "linux", target_os = "openbsd"),
+     feature = "winit",
+     feature = "surface-message"
+ ))]
+@@ -1572,7 +1572,7 @@ where
+             .as_ref()
+             .is_some_and(|i| *i != new_index && !active_menu[*i].children.is_empty());
+ 
+-        #[cfg(all(feature = "multi-window", feature = "wayland",target_os = "linux", feature = "winit", feature = "surface-message"))]
++        #[cfg(all(feature = "multi-window", feature = "wayland",any(target_os = "linux", target_os = "openbsd"), feature = "winit", feature = "surface-message"))]
+         if matches!(WINDOWING_SYSTEM.get(), Some(WindowingSystem::Wayland)) && remove {
+             if let Some(id) = state.popup_id.remove(&menu.window_id) {
+                 state.active_root.truncate(menu.depth + 1);
+diff --git a/src/widget/mod.rs b/src/widget/mod.rs
+index 5089b99..a9cc043 100644
+--- a/src/widget/mod.rs
++++ b/src/widget/mod.rs
+@@ -312,7 +312,7 @@ pub use toggler::{Toggler, toggler};
+ #[doc(inline)]
+ pub use tooltip::{Tooltip, tooltip};
+ 
+-#[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+ pub mod wayland;
+ 
+ pub mod tooltip {
+diff --git a/src/widget/nav_bar.rs b/src/widget/nav_bar.rs
+index d659535..b693afc 100644
+--- a/src/widget/nav_bar.rs
++++ b/src/widget/nav_bar.rs
+@@ -138,7 +138,7 @@ impl<'a, Message: Clone + 'static> NavBar<'a, Message> {
+         feature = "multi-window",
+         feature = "wayland",
+         feature = "winit",
+-        target_os = "linux"
++        any(target_os = "linux", target_os = "openbsd")
+     ))]
+     pub fn with_positioner(
+         mut self,
+diff --git a/src/widget/responsive_menu_bar.rs b/src/widget/responsive_menu_bar.rs
+index 2cae68d..e7cb9fc 100644
+--- a/src/widget/responsive_menu_bar.rs
++++ b/src/widget/responsive_menu_bar.rs
+@@ -23,7 +23,7 @@ impl Default for ResponsiveMenuBar {
+     fn default() -> ResponsiveMenuBar {
+         ResponsiveMenuBar {
+             collapsed_item_width: {
+-                #[cfg(all(feature = "winit", feature = "wayland", target_os = "linux"))]
++                #[cfg(all(feature = "winit", feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+                 if matches!(
+                     crate::app::cosmic::WINDOWING_SYSTEM.get(),
+                     Some(crate::app::cosmic::WindowingSystem::Wayland)
+@@ -32,7 +32,7 @@ impl Default for ResponsiveMenuBar {
+                 } else {
+                     ItemWidth::Static(84)
+                 }
+-                #[cfg(not(all(feature = "winit", feature = "wayland", target_os = "linux")))]
++                #[cfg(not(all(feature = "winit", feature = "wayland", any(target_os = "linux", target_os = "openbsd"))))]
+                 {
+                     ItemWidth::Static(84)
+                 }
+diff --git a/src/widget/segmented_button/widget.rs b/src/widget/segmented_button/widget.rs
+index f5ca21a..6b1974b 100644
+--- a/src/widget/segmented_button/widget.rs
++++ b/src/widget/segmented_button/widget.rs
+@@ -199,7 +199,7 @@ where
+         feature = "multi-window",
+         feature = "wayland",
+         feature = "winit",
+-        target_os = "linux"
++        any(target_os = "linux", target_os = "openbsd")
+     ))]
+     positioner: iced_runtime::platform_specific::wayland::popup::SctkPositioner,
+     #[setters(skip)]
+@@ -263,7 +263,7 @@ where
+                 feature = "multi-window",
+                 feature = "wayland",
+                 feature = "winit",
+-                target_os = "linux"
++                any(target_os = "linux", target_os = "openbsd")
+             ))]
+             positioner: iced_runtime::platform_specific::wayland::popup::SctkPositioner::default(),
+             on_surface_action: None,
+@@ -887,7 +887,7 @@ where
+         feature = "multi-window",
+         feature = "wayland",
+         feature = "winit",
+-        target_os = "linux"
++        any(target_os = "linux", target_os = "openbsd")
+     ))]
+     pub fn with_positioner(
+         mut self,
+@@ -923,7 +923,7 @@ where
+     #[cfg(all(
+         feature = "multi-window",
+         feature = "wayland",
+-        target_os = "linux",
++        any(target_os = "linux", target_os = "openbsd"),
+         feature = "winit",
+         feature = "surface-message"
+     ))]
+@@ -1083,7 +1083,7 @@ where
+             let rad = styling.menu_border_radius;
+ 
+             /// Used to create a popup message from within a widget.
+-            #[cfg(all(feature = "wayland", target_os = "linux", feature = "winit"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"), feature = "winit"))]
+             #[must_use]
+             pub fn simple_popup<Message: 'static>(
+                 live_settings: impl Fn() -> LiveSettings + Send + Sync + 'static,
+@@ -1662,7 +1662,7 @@ where
+                         #[cfg(all(
+                             feature = "multi-window",
+                             feature = "wayland",
+-                            target_os = "linux",
++                            any(target_os = "linux", target_os = "openbsd"),
+                             feature = "winit",
+                             feature = "surface-message"
+                         ))]
+@@ -1692,7 +1692,7 @@ where
+                         #[cfg(all(
+                             feature = "multi-window",
+                             feature = "wayland",
+-                            target_os = "linux",
++                            any(target_os = "linux", target_os = "openbsd"),
+                             feature = "winit",
+                             feature = "surface-message"
+                         ))]
+@@ -1731,7 +1731,7 @@ where
+                             #[cfg(all(
+                                 feature = "multi-window",
+                                 feature = "wayland",
+-                                target_os = "linux",
++                                any(target_os = "linux", target_os = "openbsd"),
+                                 feature = "winit",
+                                 feature = "surface-message"
+                             ))]
+@@ -1875,7 +1875,7 @@ where
+         {
+             #[cfg(all(
+                 feature = "wayland",
+-                target_os = "linux",
++                any(target_os = "linux", target_os = "openbsd"),
+                 feature = "winit",
+                 feature = "surface-message"
+             ))]
+@@ -2516,7 +2516,7 @@ where
+         #[cfg(all(
+             feature = "multi-window",
+             feature = "wayland",
+-            target_os = "linux",
++            any(target_os = "linux", target_os = "openbsd"),
+             feature = "winit",
+             feature = "surface-message"
+         ))]
+diff --git a/src/widget/text_input/input.rs b/src/widget/text_input/input.rs
+index 65b8488..51fc689 100644
+--- a/src/widget/text_input/input.rs
++++ b/src/widget/text_input/input.rs
+@@ -525,7 +525,7 @@ where
+     }
+ 
+     /// Sets the start dnd handler of the [`TextInput`].
+-    #[cfg(all(feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     pub fn on_start_dnd(mut self, on_start_dnd: impl Fn(State) -> Message + 'a) -> Self {
+         self.on_create_dnd_source = Some(Box::new(on_start_dnd));
+         self
+@@ -1553,7 +1553,7 @@ pub fn update<'a, Message: Clone + 'static>(
+                     click.kind(),
+                     state.cursor().state(value),
+                 ) {
+-                    #[cfg(all(feature = "wayland", target_os = "linux"))]
++                    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+                     (None, click::Kind::Single, cursor::State::Selection { start, end }) => {
+                         let left = start.min(end);
+                         let right = end.max(start);
+@@ -1694,7 +1694,7 @@ pub fn update<'a, Message: Clone + 'static>(
+         | Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. }) => {
+             cold();
+             let state = state();
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             if matches!(state.dragging_state, Some(DraggingState::PrepareDnd(_))) {
+                 // clear selection and place cursor at click position
+                 update_cache(state, value);
+@@ -1749,7 +1749,7 @@ pub fn update<'a, Message: Clone + 'static>(
+                 shell.capture_event();
+                 return;
+             }
+-            #[cfg(all(feature = "wayland", target_os = "linux"))]
++            #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+             if let Some(DraggingState::PrepareDnd(start_position)) = state.dragging_state {
+                 let distance = ((position.x - start_position.x).powi(2)
+                     + (position.y - start_position.y).powi(2))
+@@ -2206,7 +2206,7 @@ pub fn update<'a, Message: Clone + 'static>(
+                 shell.request_redraw();
+             }
+         }
+-        #[cfg(all(feature = "wayland", target_os = "linux"))]
++        #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+         Event::Dnd(DndEvent::Source(SourceEvent::Finished | SourceEvent::Cancelled)) => {
+             cold();
+             let state = state();
+@@ -2217,7 +2217,7 @@ pub fn update<'a, Message: Clone + 'static>(
+                 return;
+             }
+         }
+-        #[cfg(all(feature = "wayland", target_os = "linux"))]
++        #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+         Event::Dnd(DndEvent::Offer(
+             rectangle,
+             OfferEvent::Enter {
+@@ -2267,7 +2267,7 @@ pub fn update<'a, Message: Clone + 'static>(
+                 return;
+             }
+         }
+-        #[cfg(all(feature = "wayland", target_os = "linux"))]
++        #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+         Event::Dnd(DndEvent::Offer(rectangle, OfferEvent::Motion { x, y }))
+             if *rectangle == Some(dnd_id) =>
+         {
+@@ -2295,7 +2295,7 @@ pub fn update<'a, Message: Clone + 'static>(
+             shell.capture_event();
+             return;
+         }
+-        #[cfg(all(feature = "wayland", target_os = "linux"))]
++        #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+         Event::Dnd(DndEvent::Offer(rectangle, OfferEvent::Drop)) if *rectangle == Some(dnd_id) => {
+             cold();
+             let state = state();
+@@ -2313,9 +2313,9 @@ pub fn update<'a, Message: Clone + 'static>(
+ 
+             return;
+         }
+-        #[cfg(all(feature = "wayland", target_os = "linux"))]
++        #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+         Event::Dnd(DndEvent::Offer(id, OfferEvent::LeaveDestination)) if Some(dnd_id) != *id => {}
+-        #[cfg(all(feature = "wayland", target_os = "linux"))]
++        #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+         Event::Dnd(DndEvent::Offer(
+             rectangle,
+             OfferEvent::Leave | OfferEvent::LeaveDestination,
+@@ -2333,7 +2333,7 @@ pub fn update<'a, Message: Clone + 'static>(
+             shell.capture_event();
+             return;
+         }
+-        #[cfg(all(feature = "wayland", target_os = "linux"))]
++        #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+         Event::Dnd(DndEvent::Offer(rectangle, OfferEvent::Data { data, mime_type }))
+             if *rectangle == Some(dnd_id) =>
+         {
+@@ -2616,9 +2616,9 @@ pub fn draw<'a, Message>(
+     let actual_width = text_width.max(text_bounds.width);
+ 
+     let radius_0 = THEME.lock().unwrap().cosmic().corner_radii.radius_0.into();
+-    #[cfg(all(feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     let handling_dnd_offer = !matches!(state.dnd_offer, DndOfferState::None);
+-    #[cfg(not(all(feature = "wayland", target_os = "linux")))]
++    #[cfg(not(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"))))]
+     let handling_dnd_offer = false;
+     let (cursors, offset, is_selecting) = if let Some(focus) =
+         state.is_focused.filter(|f| f.focused).or_else(|| {
+@@ -2868,7 +2868,7 @@ pub fn mouse_interaction(
+ #[derive(Debug, Clone)]
+ pub struct TextInputString(pub String);
+ 
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ impl AsMimeTypes for TextInputString {
+     fn available(&self) -> Cow<'static, [String]> {
+         Cow::Owned(
+@@ -2892,13 +2892,13 @@ impl AsMimeTypes for TextInputString {
+ #[derive(Debug, Clone, PartialEq)]
+ pub(crate) enum DraggingState {
+     Selection,
+-    #[cfg(all(feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     PrepareDnd(Point),
+-    #[cfg(all(feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     Dnd(DndAction, String),
+ }
+ 
+-#[cfg(all(feature = "wayland", target_os = "linux"))]
++#[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+ #[derive(Debug, Default, Clone)]
+ pub(crate) enum DndOfferState {
+     #[default]
+@@ -2907,7 +2907,7 @@ pub(crate) enum DndOfferState {
+     Dropped,
+ }
+ #[derive(Debug, Default, Clone)]
+-#[cfg(not(all(feature = "wayland", target_os = "linux")))]
++#[cfg(not(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd"))))]
+ pub(crate) struct DndOfferState;
+ 
+ /// The state of a [`TextInput`].
+@@ -2983,7 +2983,7 @@ impl State {
+         }
+     }
+ 
+-    #[cfg(all(feature = "wayland", target_os = "linux"))]
++    #[cfg(all(feature = "wayland", any(target_os = "linux", target_os = "openbsd")))]
+     /// Returns the current value of the dragged text in the [`TextInput`].
+     #[must_use]
+     pub fn dragged_text(&self) -> Option<String> {

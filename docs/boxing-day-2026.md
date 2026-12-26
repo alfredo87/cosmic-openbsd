@@ -149,3 +149,40 @@ The initial implementation is read-only and requires
 no root privileges. Wi-Fi management, IPv6-only networks
 and connection configuration remain future work.
 Automatic refresh has not been independently tested.
+
+## Native COSMIC notifications
+
+Successfully ported the COSMIC notification daemon
+and notification applet to OpenBSD.
+
+- Extended libcosmic and Iced Wayland platform conditions
+  to include OpenBSD.
+- Corrected WGPU device-number portability.
+- Built the daemon without the default systemd feature.
+- Implemented a Python session launcher with a shared
+  D-Bus session and native Unix socket pair.
+
+A real desktop notification was sent over D-Bus and
+successfully displayed on the GEEKOM on 26 December 2026.
+
+### Installation
+
+Build cosmic-notifications using its recorded revision
+and the corresponding dependency patches:
+
+    cargo build --locked --no-default-features -j 2
+
+Install the daemon and notification applet, including
+the applet desktop entry and icons.
+
+Install the session launcher from the port repository:
+
+    install -m 755 scripts/cosmic-session-openbsd.py ~/.local/bin/
+
+Use the updated start-panel-sway.sh startup script.
+
+Python 3 is required. No root privileges or systemd
+are needed for notifications.
+
+Applications outside the private D-Bus session require
+additional session environment integration.

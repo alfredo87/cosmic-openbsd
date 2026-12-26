@@ -1,0 +1,352 @@
+diff --git a/core/src/event.rs b/core/src/event.rs
+index 1aaf4ff4..a71cf737 100644
+--- a/core/src/event.rs
++++ b/core/src/event.rs
+@@ -7,7 +7,7 @@ use crate::keyboard;
+ use crate::mouse;
+ use crate::touch;
+ use crate::window;
+-#[cfg(all(feature = "cctk", target_os = "linux"))]
++#[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+ /// A platform specific event for wayland
+ pub mod wayland;
+ /// A user interface event.
+@@ -49,7 +49,7 @@ pub enum Event {
+ /// A platform specific event
+ #[derive(Debug, Clone, PartialEq)]
+ pub enum PlatformSpecific {
+-    #[cfg(all(feature = "cctk", target_os = "linux"))]
++    #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+     /// A Wayland specific event
+     Wayland(wayland::Event),
+ }
+diff --git a/runtime/src/platform_specific/mod.rs b/runtime/src/platform_specific/mod.rs
+index 4ef5ad9f..73e765d1 100644
+--- a/runtime/src/platform_specific/mod.rs
++++ b/runtime/src/platform_specific/mod.rs
+@@ -2,23 +2,23 @@
+ 
+ use std::fmt;
+ 
+-#[cfg(all(feature = "cctk", target_os = "linux"))]
++#[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+ /// Platform specific actions defined for wayland
+ pub mod wayland;
+ 
+ /// Platform specific actions defined for wayland
+ pub enum Action {
+     /// Wayland Specific Actions
+-    #[cfg(all(feature = "cctk", target_os = "linux"))]
++    #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+     Wayland(wayland::Action),
+ }
+ 
+ impl fmt::Debug for Action {
+     fn fmt(&self, _f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+         match self {
+-            #[cfg(all(feature = "cctk", target_os = "linux"))]
++            #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+             Action::Wayland(action) => action.fmt(_f),
+-            #[cfg(not(all(feature = "cctk", target_os = "linux")))]
++            #[cfg(not(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd"))))]
+             _ => Ok(()),
+         }
+     }
+diff --git a/runtime/src/window.rs b/runtime/src/window.rs
+index 4d2f5650..78e9d7ba 100644
+--- a/runtime/src/window.rs
++++ b/runtime/src/window.rs
+@@ -222,7 +222,7 @@ pub fn frames() -> Subscription<(Id, Instant)> {
+         _ => None,
+     })
+ }
+-#[cfg(all(feature = "cctk", target_os = "linux"))]
++#[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+ /// Subscribes to the frames of the window of the running application.
+ ///
+ /// The resulting [`Subscription`] will produce items at a rate equal to the
+diff --git a/src/lib.rs b/src/lib.rs
+index 6e57128b..c3e178ea 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -606,7 +606,7 @@ pub mod font {
+ pub mod event {
+     //! Handle events of a user interface.
+     pub use crate::core::event::PlatformSpecific;
+-    #[cfg(all(feature = "cctk", target_os = "linux"))]
++    #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+     pub use crate::core::event::wayland;
+     pub use crate::core::event::{Event, Status};
+     pub use iced_futures::event::{listen, listen_raw, listen_with};
+diff --git a/wgpu/src/window.rs b/wgpu/src/window.rs
+index b9ec54bd..d4bd64ac 100644
+--- a/wgpu/src/window.rs
++++ b/wgpu/src/window.rs
+@@ -19,7 +19,7 @@ use rustix::fs::{major, minor};
+ use std::{fs::File, io::Read, path::PathBuf};
+ 
+ #[cfg(all(unix, not(target_os = "macos"), not(target_os = "redox")))]
+-fn ids_from_dev(dev: u64) -> Option<(u16, u16)> {
++fn ids_from_dev(dev: rustix::fs::Dev) -> Option<(u16, u16)> {
+     let path = PathBuf::from(format!(
+         "/sys/dev/char/{}:{}/device",
+         major(dev),
+diff --git a/winit/Cargo.toml b/winit/Cargo.toml
+index 41e4a582..6a0f3850 100644
+--- a/winit/Cargo.toml
++++ b/winit/Cargo.toml
+@@ -68,6 +68,8 @@ iced_program.workspace = true
+ mundy.workspace = true
+ mundy.optional = true
+ 
++[target.'cfg(any(target_os = "linux", target_os = "openbsd"))'.dependencies]
++
+ raw-window-handle = { version = "0.6", optional = true }
+ cctk.workspace = true
+ cctk.optional = true
+diff --git a/winit/src/conversion.rs b/winit/src/conversion.rs
+index 97cc97a6..d1d5ab1c 100644
+--- a/winit/src/conversion.rs
++++ b/winit/src/conversion.rs
+@@ -97,13 +97,13 @@ pub fn window_attributes(
+         target_os = "openbsd"
+     ))]
+     {
+-        use ::winit::platform::wayland::WindowAttributesExtWayland;
++        use ::winit::platform::wayland::WindowAttributesWayland;
+ 
+         if let Some(id) = _id {
+             attributes = attributes.with_platform_attributes(Box::new(
+                 WindowAttributesWayland::default().with_name(
+-                    &settings.platform_specific.application_id,
+-                    &settings.platform_specific.application_id,
++		id.clone(),
++		id.clone(),
+                 ),
+             ));
+         }
+@@ -424,7 +424,7 @@ pub fn window_event(
+         WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+             Some(Event::Window(window::Event::Rescaled(scale_factor as f32)))
+         }
+-        #[cfg(all(feature = "cctk", target_os = "linux"))]
++        #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+         WindowEvent::SuggestedBounds(bounds) => {
+             let size = bounds.map(|bounds| {
+                 let size = bounds.to_logical(scale_factor);
+@@ -437,7 +437,7 @@ pub fn window_event(
+                 ),
+             )))
+         }
+-        #[cfg(all(feature = "cctk", target_os = "linux"))]
++        #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+         WindowEvent::WindowStateChanged => {
+             use cctk::sctk::reexports::csd_frame::WindowState;
+             use winit::platform::wayland::WindowExtWayland;
+@@ -1491,7 +1491,7 @@ pub fn winit_key_code(
+     })
+ }
+ 
+-#[cfg(all(feature = "cctk", target_os = "linux"))]
++#[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+ fn winit_native_key_code(
+     keycode: keyboard::key::NativeCode,
+ ) -> winit::keyboard::NativeKeyCode {
+@@ -1515,7 +1515,7 @@ fn winit_native_key_code(
+ }
+ 
+ /// Reconstruct the raw keycode
+-#[cfg(all(feature = "cctk", target_os = "linux"))]
++#[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+ pub fn physical_to_scancode(physical: keyboard::key::Physical) -> Option<u32> {
+     let Some(physical_key) = (match physical {
+         keyboard::key::Physical::Code(code) => {
+diff --git a/winit/src/lib.rs b/winit/src/lib.rs
+index 517eddbc..11c30aea 100644
+--- a/winit/src/lib.rs
++++ b/winit/src/lib.rs
+@@ -92,10 +92,10 @@ where
+ 
+     let event_loop = EventLoop::new().expect("Create event loop");
+ 
+-    #[cfg(all(feature = "cctk", target_os = "linux"))]
++    #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+     let is_wayland =
+         winit::platform::wayland::EventLoopExtWayland::is_wayland(&event_loop);
+-    #[cfg(not(all(feature = "cctk", target_os = "linux")))]
++    #[cfg(not(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd"))))]
+     let is_wayland = false;
+ 
+     // TODO this is new..
+@@ -260,7 +260,7 @@ where
+                     | winit::event::WindowEvent::Moved(_)
+             );
+ 
+-            #[cfg(all(feature = "cctk", target_os = "linux"))]
++            #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+             {
+                 if matches!(event, WindowEvent::RedrawRequested) {
+                     for id in
+@@ -577,7 +577,7 @@ where
+                             Control::Winit(id, e) => {
+                                 #[cfg(all(
+                                     feature = "cctk",
+-                                    target_os = "linux"
++                                    any(target_os = "linux", target_os = "openbsd")
+                                 ))]
+                                 {
+                                     if matches!(e, WindowEvent::RedrawRequested)
+@@ -774,7 +774,7 @@ async fn run_instance<P>(
+ 
+     let mut platform_specific_handler =
+         crate::platform_specific::PlatformSpecific::default();
+-    #[cfg(all(feature = "cctk", target_os = "linux"))]
++    #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+     if is_wayland {
+         platform_specific_handler = platform_specific_handler.with_wayland(
+             control_sender.clone(),
+@@ -885,7 +885,7 @@ async fn run_instance<P>(
+                 on_open,
+                 resize_border,
+             } => {
+-                #[cfg(all(feature = "cctk", target_os = "linux"))]
++                #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+                 platform_specific_handler.send_wayland(
+                     platform_specific::Action::TrackWindow(window.clone(), id),
+                 );
+@@ -1054,7 +1054,7 @@ async fn run_instance<P>(
+                     continue;
+                 }
+                 // XX must force update to corner radius before the surface is committed.
+-                #[cfg(all(feature = "cctk", target_os = "linux"))]
++                #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+                 if (window.surface_version != window.state.surface_version()
+                     || window.logical_size() != window.state.logical_size())
+                     && !crate::subsurface_widget::is_subsurface(window_id)
+@@ -1394,7 +1394,7 @@ async fn run_instance<P>(
+                         }
+                     });
+                     let no_window_events = window_events.is_empty();
+-                    #[cfg(all(feature = "cctk", target_os = "linux"))]
++                    #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+                     window_events.push(core::Event::PlatformSpecific(
+                         core::event::PlatformSpecific::Wayland(
+                             core::event::wayland::Event::RequestResize,
+@@ -2126,7 +2126,7 @@ where
+                     _ = control_sender.start_send(Control::Cleanup(id)).ok();
+                 }
+                 let proxy = clipboard.proxy();
+-                #[cfg(all(feature = "cctk", target_os = "linux"))]
++                #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+                 platform_specific
+                     .send_wayland(platform_specific::Action::RemoveWindow(id));
+                 if let Some(window) = window_manager.remove(id) {
+diff --git a/winit/src/platform_specific/mod.rs b/winit/src/platform_specific/mod.rs
+index 9b74ee9c..9a195cfd 100644
+--- a/winit/src/platform_specific/mod.rs
++++ b/winit/src/platform_specific/mod.rs
+@@ -3,7 +3,7 @@
+ 
+ use std::{borrow::Cow, collections::HashMap, sync::Arc};
+ 
+-#[cfg(all(feature = "cctk", target_os = "linux"))]
++#[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+ use cctk::sctk::reexports::client::Connection;
+ use iced_graphics::{Compositor, compositor};
+ use iced_runtime::{
+@@ -12,12 +12,12 @@ use iced_runtime::{
+ };
+ use winit::raw_window_handle::HasWindowHandle;
+ 
+-#[cfg(all(feature = "cctk", target_os = "linux"))]
++#[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+ pub mod wayland;
+ 
+-#[cfg(all(feature = "cctk", target_os = "linux"))]
++#[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+ pub use wayland::*;
+-#[cfg(all(feature = "cctk", target_os = "linux"))]
++#[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+ use wayland_backend::client::Backend;
+ 
+ use crate::{CreateCompositor, Program, WindowManager};
+@@ -35,7 +35,7 @@ pub type UserInterfaces<'a, P> = HashMap<
+ 
+ #[derive(Debug)]
+ pub enum Event {
+-    #[cfg(all(feature = "cctk", target_os = "linux"))]
++    #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+     Wayland(sctk_event::SctkEvent),
+ }
+ 
+@@ -61,7 +61,7 @@ impl SurfaceIdWrapper {
+ 
+ #[derive(Debug, Default)]
+ pub struct PlatformSpecific {
+-    #[cfg(all(feature = "cctk", target_os = "linux"))]
++    #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+     wayland: WaylandSpecific,
+ }
+ 
+@@ -71,7 +71,7 @@ impl PlatformSpecific {
+         action: iced_runtime::platform_specific::Action,
+     ) {
+         match action {
+-            #[cfg(all(feature = "cctk", target_os = "linux"))]
++            #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+             iced_runtime::platform_specific::Action::Wayland(a) => {
+                 self.send_wayland(wayland::Action::Action(a));
+             }
+@@ -82,14 +82,14 @@ impl PlatformSpecific {
+         &mut self,
+         keep: F,
+     ) {
+-        #[cfg(all(feature = "cctk", target_os = "linux"))]
++        #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+         {
+             self.wayland.retain_subsurfaces(keep);
+         }
+     }
+ 
+     pub(crate) fn clear_subsurface_list(&mut self) {
+-        #[cfg(all(feature = "cctk", target_os = "linux"))]
++        #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+         {
+             self.wayland.clear_subsurface_list();
+         }
+@@ -100,7 +100,7 @@ impl PlatformSpecific {
+         id: window::Id,
+         window: &dyn HasWindowHandle,
+     ) {
+-        #[cfg(all(feature = "cctk", target_os = "linux"))]
++        #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+         {
+             use cctk::sctk::reexports::client::{
+                 Proxy, protocol::wl_surface::WlSurface,
+@@ -151,7 +151,7 @@ impl PlatformSpecific {
+     pub(crate) fn create_surface(
+         &mut self,
+     ) -> Option<Box<dyn HasWindowHandle + Send + Sync + 'static>> {
+-        #[cfg(all(feature = "cctk", target_os = "linux"))]
++        #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+         {
+             return self.wayland.create_surface();
+         }
+@@ -167,7 +167,7 @@ impl PlatformSpecific {
+         data: &[u8],
+         offset: Vector,
+     ) {
+-        #[cfg(all(feature = "cctk", target_os = "linux"))]
++        #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+         {
+             return self.wayland.update_surface_shm(
+                 surface, width, height, scale, data, offset,
+@@ -195,7 +195,7 @@ pub(crate) async fn handle_event<'a, 'b, P>(
+     P: Program,
+ {
+     match e {
+-        #[cfg(all(feature = "cctk", target_os = "linux"))]
++        #[cfg(all(feature = "cctk", any(target_os = "linux", target_os = "openbsd")))]
+         Event::Wayland(e) => {
+             platform_specific
+                 .wayland
