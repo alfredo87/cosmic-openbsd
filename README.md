@@ -63,3 +63,7 @@ A complete native COSMIC desktop session has not yet been achieved.
 
 All upstream software remains subject to its respective
 copyright and license terms.
+
+## Boxing Day milestone
+
+See [26 December 2026 development notes](docs/boxing-day-2026.md) for native sndio audio support and panel improvements.

@@ -1,0 +1,21 @@
+diff --git a/src/app.rs b/src/app.rs
+index 93e319a..bd5dded 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -699,8 +699,14 @@ impl cosmic::Application for CosmicLauncher {
+             Message::Layer(e, _) => match e {
+                 LayerEvent::Focused | LayerEvent::Done => {}
+                 LayerEvent::Unfocused => {
+-                    self.last_hide = Instant::now();
+-                    return self.hide();
++                    if cfg!(target_os = "openbsd")
++                        && std::env::var_os("COSMIC_LAUNCHER_KEEP_OPEN").is_some()
++                    {
++                        debug!("OpenBSD: keeping launcher visible on focus loss");
++                    } else {
++                        self.last_hide = Instant::now();
++                        return self.hide();
++                    }
+                 }
+             },
+             Message::Overlap(overlap_notify_event) => match overlap_notify_event {

@@ -1,0 +1,75 @@
+# Boxing Day milestone — 26 December 2026
+
+The experimental COSMIC desktop port on OpenBSD 8.0
+has gained native audio controls and improved usability
+under Sway.
+
+## Native sndio audio applet
+
+The OpenBSD backend reads volume and mute status using
+sndioctl and refreshes the COSMIC applet model every
+second. Volume and mute changes are applied through
+the same native OpenBSD utility.
+
+Output volume and speaker mute were verified against
+sndioctl on real hardware. The microphone level was
+also displayed correctly.
+
+No PipeWire or PulseAudio installation was required.
+
+The implementation is experimental and currently uses
+the default sndio input and output. Advanced routing,
+per-application volume and the full Sound Settings
+page are not implemented.
+
+## Launcher
+
+An opt-in OpenBSD workaround prevents the Launcher
+from hiding on a loss of keyboard focus under Sway.
+
+Enable it with:
+
+    export COSMIC_LAUNCHER_KEEP_OPEN=1
+
+The Launcher can be dismissed using its panel button.
+Escape may not work after keyboard focus is lost.
+
+## Panel and Dock icons
+
+The OpenBSD panel button bypasses the icon tooltip
+popup, which otherwise caused a libcosmic panic.
+
+The supplied configuration enables icon presentation
+for both the Panel and Dock.
+
+## Building the updated components
+
+Apply the patches to the exact revisions recorded in
+patches/projects before building.
+
+From cosmic-applets:
+
+    cargo build --locked --offline -p cosmic-panel-button -j 2
+    cargo build --locked --offline -p cosmic-applet-audio -j 2
+
+From cosmic-launcher:
+
+    cargo build --locked --offline -j 2
+
+Install the resulting executables, relevant desktop
+entries and SVG icons in the user's local directories.
+
+The config directory contains example configurations.
+Back up existing configuration files before using them.
+
+The scripts/start-panel-sway.sh script enables the
+private Mesa installation and Launcher workaround.
+
+## Acknowledgements
+
+Alfredo Vogel — implementation, compilation, testing
+and project publication, with technical assistance
+from ChatGPT.
+
+Thanks to the developers of COSMIC, OpenBSD, sndio,
+Mesa, Sway and the wider open-source community.

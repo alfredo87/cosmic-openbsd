@@ -1,0 +1,6 @@
+include /etc/sway/config
+
+exec sh ~/panel-start.sh
+
+# Direct Sway exit
+bindsym Mod4+Shift+e exit

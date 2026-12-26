@@ -1,0 +1,327 @@
+diff --git a/cosmic-applet-audio/src/lib.rs b/cosmic-applet-audio/src/lib.rs
+index 38b93e1e..58da6593 100644
+--- a/cosmic-applet-audio/src/lib.rs
++++ b/cosmic-applet-audio/src/lib.rs
+@@ -4,6 +4,8 @@
+ mod localize;
+ mod model;
+ mod mouse_area;
++#[cfg(target_os = "openbsd")]
++mod sndio;
+ 
+ use crate::localize::localize;
+ use config::{AudioAppletConfig, amplification_sink, amplification_source};
+@@ -146,6 +148,8 @@ pub enum Message {
+     Rectangle(RectangleUpdate<u32>),
+     SetDefaultSink(usize),
+     SetDefaultSource(usize),
++    #[cfg(target_os = "openbsd")]
++    SndioState(sndio::Snapshot),
+     SetSinkVolume(u32),
+     SetSourceVolume(u32),
+     Subscription(audio_client::Event),
+@@ -269,6 +273,10 @@ impl cosmic::Application for Audio {
+         (
+             Self {
+                 core,
++                #[cfg(target_os = "openbsd")]
++                max_sink_volume: 100,
++                #[cfg(target_os = "openbsd")]
++                max_source_volume: 100,
+                 ..Default::default()
+             },
+             Task::none(),
+@@ -315,14 +323,14 @@ impl cosmic::Application for Audio {
+                             let new_id = window::Id::unique();
+                             app.popup.replace(new_id);
+ 
+-                            (app.max_sink_volume, app.sink_breakpoints) = if amplification_sink() {
++                            (app.max_sink_volume, app.sink_breakpoints) = if !cfg!(target_os = "openbsd") && amplification_sink() {
+                                 (150, &[100][..])
+                             } else {
+                                 (100, &[][..])
+                             };
+ 
+                             (app.max_source_volume, app.source_breakpoints) =
+-                                if amplification_source() {
++                                if !cfg!(target_os = "openbsd") && amplification_source() {
+                                     (150, &[100][..])
+                                 } else {
+                                     (100, &[][..])
+@@ -364,6 +372,10 @@ impl cosmic::Application for Audio {
+                     IsOpen::Input
+                 }
+             }
++            #[cfg(target_os = "openbsd")]
++            Message::SndioState(state) => {
++                self.model.update_sndio(&state);
++            }
+             Message::Subscription(message) => {
+                 self.model.update(message);
+             }
+@@ -391,6 +403,15 @@ impl cosmic::Application for Audio {
+             }
+ 
+             Message::ToggleSinkMute => {
++                #[cfg(target_os = "openbsd")]
++                {
++                    let mute = !self.model.active_sink.mute;
++                    if sndio::set_mute("output.mute", mute) {
++                        self.model.active_sink.mute = mute;
++                    }
++                }
++
++                #[cfg(not(target_os = "openbsd"))]
+                 if let Some(ref mut client) = self.audio_client {
+                     futures::executor::block_on(async {
+                         _ = client.conn.sink_mute_toggle().await;
+@@ -399,6 +420,15 @@ impl cosmic::Application for Audio {
+             }
+ 
+             Message::ToggleSourceMute => {
++                #[cfg(target_os = "openbsd")]
++                {
++                    let mute = !self.model.active_source.mute;
++                    if sndio::set_mute("input.mute", mute) {
++                        self.model.active_source.mute = mute;
++                    }
++                }
++
++                #[cfg(not(target_os = "openbsd"))]
+                 if let Some(ref mut client) = self.audio_client {
+                     futures::executor::block_on(async {
+                         _ = client.conn.source_mute_toggle().await;
+@@ -407,10 +437,18 @@ impl cosmic::Application for Audio {
+             }
+ 
+             Message::SetSinkVolume(volume) => {
++                #[cfg(target_os = "openbsd")]
++                let volume = volume.min(100);
++                #[cfg(target_os = "openbsd")]
++                if !sndio::set_volume("output.level", volume) {
++                    return Task::none();
++                }
++
+                 self.applied_sink_volume
+                     .store(volume, atomic::Ordering::Relaxed);
+                 self.model.active_sink.volume = volume;
+                 self.model.active_sink.volume_text = volume.to_string();
++                #[cfg(not(target_os = "openbsd"))]
+                 if let Some(mut client) = self.audio_client.take() {
+                     let volume = Arc::clone(&self.applied_sink_volume);
+                     return cosmic::Task::future(async move {
+@@ -425,10 +463,18 @@ impl cosmic::Application for Audio {
+             }
+ 
+             Message::SetSourceVolume(volume) => {
++                #[cfg(target_os = "openbsd")]
++                let volume = volume.min(100);
++                #[cfg(target_os = "openbsd")]
++                if !sndio::set_volume("input.level", volume) {
++                    return Task::none();
++                }
++
+                 self.applied_source_volume
+                     .store(volume, atomic::Ordering::Relaxed);
+                 self.model.active_source.volume = volume;
+                 self.model.active_source.volume_text = volume.to_string();
++                #[cfg(not(target_os = "openbsd"))]
+                 if let Some(mut client) = self.audio_client.take() {
+                     let volume = Arc::clone(&self.applied_source_volume);
+                     return cosmic::Task::future(async move {
+@@ -567,6 +613,7 @@ impl cosmic::Application for Audio {
+             }),
+             mpris_subscription::mpris_subscription(0).map(Message::Mpris),
+             activation_token_subscription(0).map(Message::Token),
++            #[cfg(not(target_os = "openbsd"))]
+             Subscription::run(|| {
+                 iced::stream::channel(
+                     1,
+@@ -610,6 +657,22 @@ impl cosmic::Application for Audio {
+                     },
+                 )
+             }),
++            #[cfg(target_os = "openbsd")]
++            Subscription::run(|| {
++                iced::stream::channel(
++                    1,
++                    move |mut emitter: futures::channel::mpsc::Sender<_>| async move {
++                        loop {
++                            if let Some(state) = sndio::Snapshot::read().await {
++                                if emitter.send(Message::SndioState(state)).await.is_err() {
++                                    break;
++                                }
++                            }
++                            tokio::time::sleep(Duration::from_secs(1)).await;
++                        }
++                    },
++                )
++            }),
+             rectangle_tracker_subscription(0).map(|update| Message::Rectangle(update.1)),
+         ])
+     }
+diff --git a/cosmic-applet-audio/src/model.rs b/cosmic-applet-audio/src/model.rs
+index 42c76b3c..565d02d8 100644
+--- a/cosmic-applet-audio/src/model.rs
++++ b/cosmic-applet-audio/src/model.rs
+@@ -391,3 +391,43 @@ fn node_name(route: &str, node: &str) -> Arc<str> {
+     }
+     .into()
+ }
++
++
++#[cfg(target_os = "openbsd")]
++impl Model {
++    pub fn update_sndio(&mut self, state: &crate::sndio::Snapshot) {
++        fn node(id: u32, name: &str, volume: u32, mute: bool) -> Nodes {
++            Nodes {
++                active: Some(0),
++                sorted_display: vec![Arc::from(name)].into_boxed_slice(),
++                sorted_index: vec![0].into_boxed_slice(),
++                balance: vec![None],
++                card_profile_device: vec![None],
++                description: vec![name.to_owned()],
++                devices: vec![None],
++                display: vec![Arc::from(name)],
++                mute: vec![mute],
++                name: vec![name.to_owned()],
++                id: vec![id],
++                volume: vec![volume],
++            }
++        }
++
++        self.sinks = node(1, "sndio output", state.output_volume, state.output_mute);
++        self.sources = node(2, "sndio input", state.input_volume, state.input_mute);
++        self.default_sink = Some(1);
++        self.default_source = Some(2);
++
++        self.active_sink = ActiveNode {
++            volume: state.output_volume,
++            volume_text: state.output_volume.to_string(),
++            mute: state.output_mute,
++        };
++
++        self.active_source = ActiveNode {
++            volume: state.input_volume,
++            volume_text: state.input_volume.to_string(),
++            mute: state.input_mute,
++        };
++    }
++}
+diff --git a/cosmic-panel-button/src/lib.rs b/cosmic-panel-button/src/lib.rs
+index fe411f82..79023494 100644
+--- a/cosmic-panel-button/src/lib.rs
++++ b/cosmic-panel-button/src/lib.rs
+@@ -168,19 +168,25 @@ impl cosmic::Application for Button {
+                     )
+                 )
+             {
+-                cosmic::Element::from(
+-                    self.core.applet.applet_tooltip::<Msg>(
+-                        self.icon_button_from_handle(
+-                            cosmic::widget::icon::from_name(self.desktop.icon.clone().unwrap())
+-                                .handle(),
+-                        )
+-                        .on_press_down(Msg::Press),
+-                        self.desktop.name.clone(),
+-                        false,
+-                        Msg::Surface,
+-                        None,
+-                    ),
++                let button = self.icon_button_from_handle(
++                    cosmic::widget::icon::from_name(self.desktop.icon.clone().unwrap())
++                        .handle(),
+                 )
++                .on_press_down(Msg::Press);
++
++                if cfg!(target_os = "openbsd") {
++                    button.into()
++                } else {
++                    cosmic::Element::from(
++                        self.core.applet.applet_tooltip::<Msg>(
++                            button,
++                            self.desktop.name.clone(),
++                            false,
++                            Msg::Surface,
++                            None,
++                        ),
++                    )
++                }
+             } else {
+                 let content = row!(
+                     self.core.applet.text(&self.desktop.name),
+diff --git a/cosmic-applet-audio/src/sndio.rs b/cosmic-applet-audio/src/sndio.rs
+new file mode 100644
+index 00000000..3c86da81
+--- /dev/null
++++ b/cosmic-applet-audio/src/sndio.rs
+@@ -0,0 +1,69 @@
++// SPDX-License-Identifier: GPL-3.0-only
++
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct Snapshot {
++    pub output_volume: u32,
++    pub output_mute: bool,
++    pub input_volume: u32,
++    pub input_mute: bool,
++}
++
++impl Snapshot {
++    pub async fn read() -> Option<Self> {
++        let result = tokio::process::Command::new("/usr/bin/sndioctl")
++            .output()
++            .await
++            .ok()?;
++
++        if !result.status.success() {
++            return None;
++        }
++
++        let text = String::from_utf8_lossy(&result.stdout);
++
++        let get = |key: &str| {
++            text.lines().find_map(|line| {
++                let (name, value) = line.split_once('=')?;
++                (name == key).then_some(value)
++            })
++        };
++
++        let volume = |key: &str| {
++            let value = get(key)?.parse::<f32>().ok()?;
++            value.is_finite().then_some(
++                (value.clamp(0.0, 1.0) * 100.0).round() as u32
++            )
++        };
++
++        Some(Self {
++            output_volume: volume("output.level")?,
++            output_mute: get("output.mute")? == "1",
++            input_volume: volume("input.level")?,
++            input_mute: get("input.mute")? == "1",
++        })
++    }
++}
++
++fn write_control(name: &str, value: &str) -> bool {
++    match std::process::Command::new("/usr/bin/sndioctl")
++        .arg(format!("{name}={value}"))
++        .output()
++    {
++        Ok(result) if result.status.success() => true,
++        result => {
++            tracing::warn!(?result, "sndioctl control failed");
++            false
++        }
++    }
++}
++
++pub fn set_volume(name: &str, volume: u32) -> bool {
++    write_control(
++        name,
++        &format!("{:.3}", volume.min(100) as f32 / 100.0),
++    )
++}
++
++pub fn set_mute(name: &str, mute: bool) -> bool {
++    write_control(name, if mute { "1" } else { "0" })
++}
