@@ -759,3 +759,272 @@ index 00000000..80adeb17
 +        Some(cosmic::applet::style())
 +    }
 +}
+diff --git a/cosmic-applet-network/Cargo.toml b/cosmic-applet-network/Cargo.toml
+index ece16476..4b6db8ff 100644
+--- a/cosmic-applet-network/Cargo.toml
++++ b/cosmic-applet-network/Cargo.toml
+@@ -5,7 +5,6 @@ edition = "2024"
+ license = "GPL-3.0-or-later"
+ 
+ [dependencies]
+-async-fn-stream = "0.3"
+ futures.workspace = true
+ futures-util.workspace = true
+ i18n-embed-fl.workspace = true
+@@ -23,7 +22,10 @@ tokio.workspace = true
+ tracing-log.workspace = true
+ tracing-subscriber.workspace = true
+ tracing.workspace = true
++
++[target.'cfg(not(target_os = "openbsd"))'.dependencies]
++nmrs = "3.5.2"
++async-fn-stream = "0.3"
+ indexmap = "2.13.0"
+ secure-string = "0.3.0"
+ uuid = { version = "1.21.0", features = ["v4"] }
+-nmrs = "3.5.2"
+diff --git a/cosmic-applet-network/src/lib.rs b/cosmic-applet-network/src/lib.rs
+index f1ce1c6e..8be9681e 100644
+--- a/cosmic-applet-network/src/lib.rs
++++ b/cosmic-applet-network/src/lib.rs
+@@ -1,12 +1,24 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ 
++#[cfg(not(target_os = "openbsd"))]
+ mod app;
++
++#[cfg(not(target_os = "openbsd"))]
+ mod config;
++
++#[cfg(target_os = "openbsd")]
++mod openbsd;
++
+ mod localize;
+ 
+ use crate::localize::localize;
+ 
+ pub fn run() -> cosmic::iced::Result {
+     localize();
+-    app::run()
++
++    #[cfg(target_os = "openbsd")]
++    return openbsd::run();
++
++    #[cfg(not(target_os = "openbsd"))]
++    return app::run();
+ }
+diff --git a/cosmic-applet-network/src/openbsd.rs b/cosmic-applet-network/src/openbsd.rs
+new file mode 100644
+index 00000000..7f836941
+--- /dev/null
++++ b/cosmic-applet-network/src/openbsd.rs
+@@ -0,0 +1,209 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++use cosmic::{
++    Element, Task, app, surface,
++    iced::{Subscription, window},
++    widget::{column, text},
++};
++use futures::SinkExt;
++use tokio::process::Command;
++use std::time::Duration;
++
++#[derive(Debug, Clone, Default)]
++struct NetworkStatus {
++    interface: String,
++    address: String,
++    gateway: String,
++    media: String,
++    status: String,
++}
++
++fn field(output: &str, key: &str) -> String {
++    output.lines()
++        .find_map(|line| line.trim().strip_prefix(key))
++        .map(|value| value.trim().to_string())
++        .unwrap_or_default()
++}
++
++async fn read_status() -> NetworkStatus {
++    let mut status = NetworkStatus::default();
++
++    let Ok(route) = Command::new("/sbin/route")
++        .args(["-n", "get", "default"])
++        .output().await
++    else {
++        return status;
++    };
++
++    if !route.status.success() {
++        return status;
++    }
++
++    let output = String::from_utf8_lossy(&route.stdout);
++
++    status.interface = field(&output, "interface:");
++    status.gateway = field(&output, "gateway:");
++    status.address = field(&output, "if address:");
++
++    if !status.interface.is_empty() {
++        if let Ok(result) = Command::new("/sbin/ifconfig")
++            .arg(&status.interface)
++            .output().await
++        {
++            if result.status.success() {
++                let output = String::from_utf8_lossy(&result.stdout);
++                status.media = field(&output, "media:");
++                status.status = field(&output, "status:");
++            }
++        }
++    }
++
++    status
++}
++
++#[derive(Debug, Clone)]
++enum Message {
++    Refresh(NetworkStatus),
++    TogglePopup,
++    Closed(window::Id),
++}
++
++struct Network {
++    core: cosmic::app::Core,
++    status: NetworkStatus,
++    popup: Option<window::Id>,
++}
++
++pub fn run() -> cosmic::iced::Result {
++    cosmic::applet::run::<Network>(())
++}
++
++impl cosmic::Application for Network {
++    type Executor = cosmic::SingleThreadExecutor;
++    type Flags = ();
++    type Message = Message;
++
++    const APP_ID: &'static str =
++        "com.system76.CosmicAppletNetwork";
++
++    fn init(core: cosmic::app::Core, _: ()) -> (Self, app::Task<Message>) {
++        (
++            Self {
++                core,
++                status: NetworkStatus::default(),
++                popup: None,
++            },
++            Task::none(),
++        )
++    }
++
++    fn core(&self) -> &cosmic::app::Core {
++        &self.core
++    }
++
++    fn core_mut(&mut self) -> &mut cosmic::app::Core {
++        &mut self.core
++    }
++
++    fn update(&mut self, message: Message) -> app::Task<Message> {
++        match message {
++            Message::Refresh(status) => {
++                self.status = status;
++            }
++            Message::TogglePopup => {
++                if let Some(id) = self.popup.take() {
++                    return surface::surface_task(
++                        surface::action::destroy_popup(id)
++                    );
++                }
++
++                return surface::surface_task(
++                    surface::action::app_popup(
++                        |_| Default::default(),
++                        |app: &mut Self| {
++                            let id = window::Id::unique();
++                            app.popup = Some(id);
++                            app.core.applet.get_popup_settings(
++                                app.core.main_window_id().unwrap(),
++                                id, None, None, None,
++                            )
++                        },
++                        None,
++                    )
++                );
++            }
++            Message::Closed(id) => {
++                if self.popup == Some(id) {
++                    self.popup = None;
++                }
++            }
++        }
++
++        Task::none()
++    }
++
++    fn on_close_requested(&self, id: window::Id) -> Option<Message> {
++        Some(Message::Closed(id))
++    }
++
++    fn view(&self) -> Element<'_, Message> {
++        let icon = if self.status.status == "active" {
++            "network-wired-symbolic"
++        } else {
++            "network-offline-symbolic"
++        };
++
++        self.core.applet.icon_button(icon)
++            .on_press_down(Message::TogglePopup)
++            .into()
++    }
++
++    fn view_window(&self, id: window::Id) -> Element<'_, Message> {
++        if self.popup != Some(id) {
++            return text::body("").into();
++        }
++
++        let s = &self.status;
++
++        let content = column![
++            text::title4("Network"),
++            text::body(if s.interface.is_empty() {
++                "IPv4 default route unavailable"
++            } else if s.status == "active" {
++                "Link active"
++            } else {
++                "Link status unavailable or inactive"
++            }),
++            text::body(format!("Interface: {}", s.interface)),
++            text::body(format!("IP address: {}", s.address)),
++            text::body(format!("Gateway: {}", s.gateway)),
++            text::body(format!("Media: {}", s.media)),
++            text::caption("OpenBSD native networking"),
++        ]
++        .spacing(12)
++        .padding(16);
++
++        self.core.applet.popup_container(content).into()
++    }
++
++    fn subscription(&self) -> Subscription<Message> {
++        Subscription::run(|| {
++            cosmic::iced::stream::channel(
++                1,
++                |mut output: futures::channel::mpsc::Sender<Message>| async move {
++                    loop {
++                        let status = read_status().await;
++                        if output.send(Message::Refresh(status)).await.is_err() {
++                            break;
++                        }
++                        tokio::time::sleep(Duration::from_secs(3)).await;
++                    }
++                },
++            )
++        })
++    }
++
++    fn style(&self) -> Option<cosmic::iced::theme::Style> {
++        Some(cosmic::applet::style())
++    }
++}

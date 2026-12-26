@@ -121,3 +121,31 @@ by the OpenBSD power backend.
 
 The port remains experimental and currently uses
 Sway as its Wayland compositor.
+
+## Evening session
+
+### Native OpenBSD network applet
+
+Implemented a separate OpenBSD network backend using
+the system route and ifconfig utilities.
+
+The applet displays:
+
+- Ethernet link status.
+- Active network interface.
+- IPv4 address.
+- Default gateway.
+- Negotiated Ethernet speed and duplex mode.
+
+NetworkManager dependencies are excluded from the
+OpenBSD backend. The original Linux backend is preserved.
+
+The status is refreshed every three seconds.
+
+Successfully compiled and visually tested on the
+GEEKOM running OpenBSD 8.0 amd64 with Gigabit Ethernet.
+
+The initial implementation is read-only and requires
+no root privileges. Wi-Fi management, IPv6-only networks
+and connection configuration remain future work.
+Automatic refresh has not been independently tested.
