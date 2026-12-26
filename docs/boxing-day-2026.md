@@ -73,3 +73,51 @@ from ChatGPT.
 
 Thanks to the developers of COSMIC, OpenBSD, sndio,
 Mesa, Sway and the wider open-source community.
+
+## Afternoon session
+
+### Workspace applet
+
+Implemented an OpenBSD backend using Sway IPC and swaymsg.
+
+- Reads actual workspace information.
+- Displays numbered workspaces.
+- Supports workspace switching.
+- Provides a plus button for creating workspaces.
+- Preserves the original COSMIC backend.
+
+Workspace switching and creation were tested successfully.
+
+### Native power applet
+
+Implemented OpenBSD-specific power controls without
+requiring Linux systemd-logind.
+
+- Logout through Sway IPC.
+- Restart and shutdown through /sbin/shutdown.
+- Explicit confirmation and cancellation.
+- Desktop and applets remain unprivileged.
+
+Shutdown permission is granted by the system administrator.
+
+As root:
+
+    usermod -G _shutdown USERNAME
+
+The user must log out completely and log back in
+for supplementary group membership to take effect.
+
+### Hardware verification
+
+OpenBSD 8.0 amd64 on the GEEKOM mini PC.
+
+On 26 December 2026, shutdown from the COSMIC power
+applet successfully powered off the physical machine.
+
+Cancellation was also tested successfully.
+Restart remains to be tested.
+Suspend and screen locking are not yet implemented
+by the OpenBSD power backend.
+
+The port remains experimental and currently uses
+Sway as its Wayland compositor.

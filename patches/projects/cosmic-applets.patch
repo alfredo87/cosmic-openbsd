@@ -1,3 +1,15 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index f686e916..d91d5785 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1238,6 +1238,7 @@ dependencies = [
+  "i18n-embed-fl",
+  "libcosmic",
+  "rust-embed",
++ "serde_json",
+  "tokio",
+  "tracing",
+  "tracing-log",
 diff --git a/cosmic-applet-audio/src/lib.rs b/cosmic-applet-audio/src/lib.rs
 index 38b93e1e..58da6593 100644
 --- a/cosmic-applet-audio/src/lib.rs
@@ -208,6 +220,236 @@ index 42c76b3c..565d02d8 100644
 +        };
 +    }
 +}
+diff --git a/cosmic-applet-power/src/lib.rs b/cosmic-applet-power/src/lib.rs
+index 3bdfbb13..e97fe79e 100644
+--- a/cosmic-applet-power/src/lib.rs
++++ b/cosmic-applet-power/src/lib.rs
+@@ -50,6 +50,10 @@ struct Power {
+     popup: Option<window::Id>,
+     token_tx: Option<calloop::channel::Sender<TokenRequest>>,
+     subsurface_id: window::Id,
++    #[cfg(target_os = "openbsd")]
++    pending: Option<PowerAction>,
++    #[cfg(target_os = "openbsd")]
++    power_error: Option<String>,
+ }
+ 
+ #[derive(Debug, Clone, Copy)]
+@@ -77,6 +81,12 @@ impl PowerAction {
+ #[derive(Debug, Clone)]
+ enum Message {
+     Action(PowerAction),
++    #[cfg(target_os = "openbsd")]
++    Confirm,
++    #[cfg(target_os = "openbsd")]
++    Cancel,
++    #[cfg(target_os = "openbsd")]
++    OpenBsdResult(Result<(), String>),
+     TogglePopup,
+     OpenSettings,
+     Zbus(Result<(), zbus::Error>),
+@@ -107,6 +117,10 @@ impl cosmic::Application for Power {
+                 subsurface_id: window::Id::unique(),
+                 token_tx: None,
+                 popup: Option::default(),
++                #[cfg(target_os = "openbsd")]
++                pending: None,
++                #[cfg(target_os = "openbsd")]
++                power_error: None,
+             },
+             Task::none(),
+         )
+@@ -119,6 +133,11 @@ impl cosmic::Application for Power {
+     fn update(&mut self, message: Self::Message) -> app::Task<Self::Message> {
+         match message {
+             Message::TogglePopup => {
++                #[cfg(target_os = "openbsd")]
++                {
++                    self.pending = None;
++                    self.power_error = None;
++                }
+                 if let Some(p) = self.popup.take() {
+                     return cosmic::surface::surface_task(cosmic::surface::action::destroy_popup(
+                         p,
+@@ -154,6 +173,38 @@ impl cosmic::Application for Power {
+                     tracing::error!("Wayland tx is None");
+                 }
+             }
++            #[cfg(target_os = "openbsd")]
++            Message::Action(action) => {
++                if matches!(action,
++                    PowerAction::LogOut |
++                    PowerAction::Restart |
++                    PowerAction::Shutdown
++                ) {
++                    self.pending = Some(action);
++                    self.power_error = None;
++                }
++            }
++            #[cfg(target_os = "openbsd")]
++            Message::Confirm => {
++                if let Some(action) = self.pending.take() {
++                    return Task::perform(
++                        openbsd_action(action),
++                        |result| cosmic::action::app(Message::OpenBsdResult(result)),
++                    );
++                }
++            }
++            #[cfg(target_os = "openbsd")]
++            Message::Cancel => {
++                self.pending = None;
++            }
++            #[cfg(target_os = "openbsd")]
++            Message::OpenBsdResult(result) => {
++                if let Err(error) = result {
++                    tracing::error!(%error, "OpenBSD power action failed");
++                    self.power_error = Some(error);
++                }
++            }
++            #[cfg(not(target_os = "openbsd"))]
+             Message::Action(action) => match action {
+                 PowerAction::LogOut => {
+                     if let Err(err) = process::Command::new("cosmic-osd").arg("log-out").spawn() {
+@@ -183,6 +234,11 @@ impl cosmic::Application for Power {
+             Message::Closed(id) => {
+                 if self.popup == Some(id) {
+                     self.popup = None;
++                    #[cfg(target_os = "openbsd")]
++                    {
++                        self.pending = None;
++                        self.power_error = None;
++                    }
+                 }
+             }
+             Message::Token(u) => match u {
+@@ -226,6 +282,55 @@ impl cosmic::Application for Power {
+             ..
+         } = theme::active().cosmic().spacing;
+ 
++        #[cfg(target_os = "openbsd")]
++        if self.popup == Some(id) {
++            let content = if let Some(action) = self.pending {
++                let label = match action {
++                    PowerAction::LogOut => "Log out of Sway?",
++                    PowerAction::Restart => "Restart OpenBSD?",
++                    PowerAction::Shutdown => "Power off OpenBSD?",
++                    _ => "Confirm action?",
++                };
++
++                column![
++                    text::body(label),
++                    text::body("Save your work before continuing."),
++                    menu_button(text::body("Cancel"))
++                        .on_press(Message::Cancel),
++                    menu_button(text::body("Confirm"))
++                        .on_press(Message::Confirm),
++                ]
++            } else {
++                let mut menu = column![
++                    menu_button(row![
++                        text_icon("system-log-out-symbolic", 24),
++                        text::body("Log out"),
++                    ].spacing(8))
++                        .on_press(Message::Action(PowerAction::LogOut)),
++                    menu_button(row![
++                        text_icon("system-reboot-symbolic", 24),
++                        text::body("Restart"),
++                    ].spacing(8))
++                        .on_press(Message::Action(PowerAction::Restart)),
++                    menu_button(row![
++                        text_icon("system-shutdown-symbolic", 24),
++                        text::body("Power off"),
++                    ].spacing(8))
++                        .on_press(Message::Action(PowerAction::Shutdown)),
++                ];
++
++                if let Some(error) = &self.power_error {
++                    menu = menu.push(text::body(error.as_str()));
++                }
++
++                menu
++            };
++
++            return self.core.applet.popup_container(
++                content.spacing(8).padding(8)
++            ).into();
++        }
++
+         if matches!(self.popup, Some(p) if p == id) {
+             let settings = menu_button(text::body(fl!("settings"))).on_press(Message::OpenSettings);
+ 
+@@ -383,3 +488,36 @@ async fn log_out() -> zbus::Result<()> {
+     }
+     Ok(())
+ }
++
++
++#[cfg(target_os = "openbsd")]
++async fn openbsd_action(action: PowerAction) -> Result<(), String> {
++    let mut command = match action {
++        PowerAction::LogOut => {
++            let socket = std::env::var_os("COSMIC_SWAY_SOCKET")
++                .ok_or("Sway socket is unavailable")?;
++            let mut cmd = process::Command::new("/usr/local/bin/swaymsg");
++            cmd.arg("-s").arg(socket).arg("exit");
++            cmd
++        }
++        PowerAction::Restart => {
++            let mut cmd = process::Command::new("/sbin/shutdown");
++            cmd.args(["-r", "now"]);
++            cmd
++        }
++        PowerAction::Shutdown => {
++            let mut cmd = process::Command::new("/sbin/shutdown");
++            cmd.args(["-p", "now"]);
++            cmd
++        }
++        _ => return Err("Action not supported on OpenBSD".into()),
++    };
++
++    let result = command.output().await.map_err(|e| e.to_string())?;
++
++    if result.status.success() {
++        Ok(())
++    } else {
++        Err(String::from_utf8_lossy(&result.stderr).into_owned())
++    }
++}
+diff --git a/cosmic-applet-workspaces/Cargo.toml b/cosmic-applet-workspaces/Cargo.toml
+index 857b668d..e604b8da 100644
+--- a/cosmic-applet-workspaces/Cargo.toml
++++ b/cosmic-applet-workspaces/Cargo.toml
+@@ -17,3 +17,6 @@ tokio.workspace = true
+ i18n-embed.workspace = true
+ i18n-embed-fl.workspace = true
+ rust-embed.workspace = true
++
++[target.'cfg(target_os = "openbsd")'.dependencies]
++serde_json = "1"
+diff --git a/cosmic-applet-workspaces/src/lib.rs b/cosmic-applet-workspaces/src/lib.rs
+index 3cd335a1..da7d8dab 100644
+--- a/cosmic-applet-workspaces/src/lib.rs
++++ b/cosmic-applet-workspaces/src/lib.rs
+@@ -6,6 +6,8 @@ mod components;
+ mod config;
+ mod localize;
+ mod wayland;
++#[cfg(target_os = "openbsd")]
++mod sway;
+ mod wayland_subscription;
+ 
+ use localize::localize;
+@@ -15,5 +17,10 @@ use crate::components::app;
+ pub fn run() -> cosmic::iced::Result {
+     localize();
+ 
++    #[cfg(target_os = "openbsd")]
++    if std::env::var_os("COSMIC_SWAY_SOCKET").is_some() {
++        return sway::run();
++    }
++
+     app::run()
+ }
 diff --git a/cosmic-panel-button/src/lib.rs b/cosmic-panel-button/src/lib.rs
 index fe411f82..79023494 100644
 --- a/cosmic-panel-button/src/lib.rs
@@ -324,4 +566,196 @@ index 00000000..3c86da81
 +
 +pub fn set_mute(name: &str, mute: bool) -> bool {
 +    write_control(name, if mute { "1" } else { "0" })
++}
+diff --git a/cosmic-applet-workspaces/src/sway.rs b/cosmic-applet-workspaces/src/sway.rs
+new file mode 100644
+index 00000000..80adeb17
+--- /dev/null
++++ b/cosmic-applet-workspaces/src/sway.rs
+@@ -0,0 +1,186 @@
++// SPDX-License-Identifier: GPL-3.0-only
++
++use cosmic::{
++    Element, Task, Theme, app,
++    iced::{
++        self, Alignment, Length, Subscription,
++        widget::{button, column, row},
++    },
++    widget::{Id, autosize, container, space},
++};
++
++use futures::SinkExt;
++use std::{sync::LazyLock, time::Duration};
++
++static MAIN_ID: LazyLock<Id> =
++    LazyLock::new(|| Id::new("sway-workspaces"));
++
++#[derive(Clone, Debug)]
++struct Workspace {
++    number: i64,
++    name: String,
++    focused: bool,
++}
++
++#[derive(Clone, Debug)]
++enum Message {
++    Updated(Vec<Workspace>),
++    Switch(i64),
++}
++
++struct SwayWorkspaces {
++    core: app::Core,
++    workspaces: Vec<Workspace>,
++}
++
++pub fn run() -> cosmic::iced::Result {
++    cosmic::applet::run::<SwayWorkspaces>(())
++}
++
++async fn read_workspaces() -> Option<Vec<Workspace>> {
++    let result = tokio::process::Command::new("/usr/local/bin/swaymsg")
++        .arg("-s")
++        .arg(std::env::var_os("COSMIC_SWAY_SOCKET")?)
++        .args(["-r", "-t", "get_workspaces"])
++        .output()
++        .await
++        .ok()?;
++
++    if !result.status.success() {
++        return None;
++    }
++
++    let values: Vec<serde_json::Value> =
++        serde_json::from_slice(&result.stdout).ok()?;
++
++    let mut list: Vec<_> = values.iter().filter_map(|w| {
++        let number = w["num"].as_i64()?;
++        if number < 0 {
++            return None;
++        }
++
++        Some(Workspace {
++            number,
++            name: w["name"].as_str()?.to_owned(),
++            focused: w["focused"].as_bool().unwrap_or(false),
++        })
++    }).collect();
++
++    list.sort_by_key(|w| w.number);
++    Some(list)
++}
++
++impl cosmic::Application for SwayWorkspaces {
++    type Message = Message;
++    type Executor = cosmic::SingleThreadExecutor;
++    type Flags = ();
++    const APP_ID: &'static str = "com.system76.CosmicWorkspacesApplet";
++
++    fn init(core: app::Core, _: ()) -> (Self, app::Task<Message>) {
++        (
++            Self {
++                core,
++                workspaces: Vec::new(),
++            },
++            Task::none(),
++        )
++    }
++
++    fn core(&self) -> &app::Core {
++        &self.core
++    }
++
++    fn core_mut(&mut self) -> &mut app::Core {
++        &mut self.core
++    }
++
++    fn update(&mut self, message: Message) -> app::Task<Message> {
++        match message {
++            Message::Updated(list) => self.workspaces = list,
++            Message::Switch(number) => {
++                let _ = std::process::Command::new("/usr/local/bin/swaymsg")
++                    .arg("-s")
++                    .arg(std::env::var_os("COSMIC_SWAY_SOCKET").unwrap_or_default())
++                    .args(["workspace", "number", &number.to_string()])
++                    .output();
++            }
++        }
++        Task::none()
++    }
++
++    fn subscription(&self) -> Subscription<Message> {
++        Subscription::run(|| {
++            iced::stream::channel(
++                1,
++                |mut output: futures::channel::mpsc::Sender<Message>| async move {
++                    loop {
++                        if let Some(list) = read_workspaces().await {
++                            if output.send(Message::Updated(list)).await.is_err() {
++                                break;
++                            }
++                        }
++                        tokio::time::sleep(Duration::from_millis(500)).await;
++                    }
++                },
++            )
++        })
++    }
++
++    fn view(&self) -> Element<'_, Message> {
++        let horizontal = self.core.applet.is_horizontal();
++        let size = self.core.applet.suggested_size(true).0
++            + self.core.applet.suggested_padding(true).1 * 2;
++
++        let buttons = self.workspaces.iter().map(|w| {
++            let label = self.core.applet.text(&w.name)
++                .font(cosmic::font::bold());
++
++            let content = row![
++                label,
++                space::vertical().height(Length::Fixed(size as f32))
++            ].align_y(Alignment::Center);
++
++            button(content)
++                .padding(4)
++                .class(if w.focused {
++                    cosmic::theme::iced::Button::Primary
++                } else {
++                    cosmic::theme::iced::Button::Custom(Box::new(
++                        |theme: &Theme, _| button::Style {
++                            background: None,
++                            text_color: theme.current_container()
++                                .component.on.into(),
++                            ..Default::default()
++                        }
++                    ))
++                })
++                .on_press(Message::Switch(w.number))
++                .into()
++        });
++
++        let next = self.workspaces.iter()
++            .map(|w| w.number)
++            .max()
++            .unwrap_or(0) + 1;
++
++        let add: Element<'_, Message> =
++            button(self.core.applet.text("+").font(cosmic::font::bold()))
++                .padding(4)
++                .on_press(Message::Switch(next))
++                .into();
++
++        let buttons = buttons.chain(std::iter::once(add));
++
++        let content: Element<_> = if horizontal {
++            row(buttons).spacing(4).into()
++        } else {
++            column(buttons).spacing(4).into()
++        };
++
++        autosize::autosize(container(content), MAIN_ID.clone()).into()
++    }
++
++    fn style(&self) -> Option<cosmic::iced::theme::Style> {
++        Some(cosmic::applet::style())
++    }
 +}

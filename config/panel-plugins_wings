@@ -2,8 +2,10 @@ Some((
     [
         "com.system76.CosmicPanelLauncherButton",
         "com.system76.CosmicPanelAppButton",
+        "com.system76.CosmicAppletWorkspaces",
     ],
     [
         "com.system76.CosmicAppletAudio",
+        "com.system76.CosmicAppletPower",
     ],
 ))
