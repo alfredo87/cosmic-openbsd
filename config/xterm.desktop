@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=XTerm
+Comment=OpenBSD X11 Terminal
+Exec=/usr/X11R6/bin/xterm
+Icon=utilities-terminal
+Type=Application
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=xterm;terminal;shell;
+StartupWMClass=XTerm
+StartupNotify=false

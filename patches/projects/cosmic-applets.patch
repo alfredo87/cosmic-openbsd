@@ -1,8 +1,18 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index f686e916..d91d5785 100644
+index f686e916..a91b3dd3 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -1238,6 +1238,7 @@ dependencies = [
+@@ -975,7 +975,9 @@ dependencies = [
+  "rust-embed",
+  "rustc-hash 2.1.3",
+  "rustix 1.1.4",
++ "serde_json",
+  "switcheroo-control",
++ "tempfile",
+  "tokio",
+  "tracing",
+  "tracing-log",
+@@ -1238,6 +1240,7 @@ dependencies = [
   "i18n-embed-fl",
   "libcosmic",
   "rust-embed",
@@ -10,6 +20,65 @@ index f686e916..d91d5785 100644
   "tokio",
   "tracing",
   "tracing-log",
+diff --git a/cosmic-app-list/Cargo.toml b/cosmic-app-list/Cargo.toml
+index 499d9f30..475644bd 100644
+--- a/cosmic-app-list/Cargo.toml
++++ b/cosmic-app-list/Cargo.toml
+@@ -26,3 +26,7 @@ tracing-subscriber.workspace = true
+ tracing.workspace = true
+ url = "2.5.8"
+ zbus.workspace = true
++
++[target.'cfg(target_os = "openbsd")'.dependencies]
++tempfile = "3"
++serde_json = "1"
+diff --git a/cosmic-app-list/src/lib.rs b/cosmic-app-list/src/lib.rs
+index 51079cc4..c989b4e7 100644
+--- a/cosmic-app-list/src/lib.rs
++++ b/cosmic-app-list/src/lib.rs
+@@ -6,10 +6,18 @@ mod localize;
+ mod wayland_handler;
+ mod wayland_subscription;
+ 
++#[cfg(target_os = "openbsd")]
++mod sway;
++
+ use localize::localize;
+ 
+ pub fn run() -> cosmic::iced::Result {
+     localize();
+ 
++    #[cfg(target_os = "openbsd")]
++    if std::env::var_os("COSMIC_SWAY_SOCKET").is_some() {
++        return sway::run();
++    }
++
+     app::run()
+ }
+diff --git a/cosmic-app-list/src/wayland_handler.rs b/cosmic-app-list/src/wayland_handler.rs
+index 03c16973..2ad3d2c4 100644
+--- a/cosmic-app-list/src/wayland_handler.rs
++++ b/cosmic-app-list/src/wayland_handler.rs
+@@ -492,8 +492,17 @@ impl AppData {
+             capturer: self.screencopy_state.capturer().clone(),
+         };
+         std::thread::spawn(move || {
+-            let name = c"app-list-screencopy";
+-            let Ok(fd) = rustix::fs::memfd_create(name, rustix::fs::MemfdFlags::CLOEXEC) else {
++            #[cfg(not(target_os = "openbsd"))]
++            let fd = rustix::fs::memfd_create(
++                c"app-list-screencopy",
++                rustix::fs::MemfdFlags::CLOEXEC,
++            );
++
++            #[cfg(target_os = "openbsd")]
++            let fd = tempfile::tempfile()
++                .map(std::os::fd::OwnedFd::from);
++
++            let Ok(fd) = fd else {
+                 tracing::error!("Failed to get fd for capture");
+                 return;
+             };
 diff --git a/cosmic-applet-audio/src/lib.rs b/cosmic-applet-audio/src/lib.rs
 index 38b93e1e..58da6593 100644
 --- a/cosmic-applet-audio/src/lib.rs
@@ -220,6 +289,60 @@ index 42c76b3c..565d02d8 100644
 +        };
 +    }
 +}
+diff --git a/cosmic-applet-network/Cargo.toml b/cosmic-applet-network/Cargo.toml
+index ece16476..4b6db8ff 100644
+--- a/cosmic-applet-network/Cargo.toml
++++ b/cosmic-applet-network/Cargo.toml
+@@ -5,7 +5,6 @@ edition = "2024"
+ license = "GPL-3.0-or-later"
+ 
+ [dependencies]
+-async-fn-stream = "0.3"
+ futures.workspace = true
+ futures-util.workspace = true
+ i18n-embed-fl.workspace = true
+@@ -23,7 +22,10 @@ tokio.workspace = true
+ tracing-log.workspace = true
+ tracing-subscriber.workspace = true
+ tracing.workspace = true
++
++[target.'cfg(not(target_os = "openbsd"))'.dependencies]
++nmrs = "3.5.2"
++async-fn-stream = "0.3"
+ indexmap = "2.13.0"
+ secure-string = "0.3.0"
+ uuid = { version = "1.21.0", features = ["v4"] }
+-nmrs = "3.5.2"
+diff --git a/cosmic-applet-network/src/lib.rs b/cosmic-applet-network/src/lib.rs
+index f1ce1c6e..8be9681e 100644
+--- a/cosmic-applet-network/src/lib.rs
++++ b/cosmic-applet-network/src/lib.rs
+@@ -1,12 +1,24 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ 
++#[cfg(not(target_os = "openbsd"))]
+ mod app;
++
++#[cfg(not(target_os = "openbsd"))]
+ mod config;
++
++#[cfg(target_os = "openbsd")]
++mod openbsd;
++
+ mod localize;
+ 
+ use crate::localize::localize;
+ 
+ pub fn run() -> cosmic::iced::Result {
+     localize();
+-    app::run()
++
++    #[cfg(target_os = "openbsd")]
++    return openbsd::run();
++
++    #[cfg(not(target_os = "openbsd"))]
++    return app::run();
+ }
 diff --git a/cosmic-applet-power/src/lib.rs b/cosmic-applet-power/src/lib.rs
 index 3bdfbb13..e97fe79e 100644
 --- a/cosmic-applet-power/src/lib.rs
@@ -492,6 +615,463 @@ index fe411f82..79023494 100644
              } else {
                  let content = row!(
                      self.core.applet.text(&self.desktop.name),
+diff --git a/cosmic-app-list/src/sway.rs b/cosmic-app-list/src/sway.rs
+new file mode 100644
+index 00000000..b04878f5
+--- /dev/null
++++ b/cosmic-app-list/src/sway.rs
+@@ -0,0 +1,451 @@
++// SPDX-License-Identifier: GPL-3.0-only
++
++use cosmic::{
++    Element, Task, app,
++    desktop::fde::{self, DesktopEntry, get_languages_from_env},
++    iced::Subscription,
++    widget::{Id, autosize, container, icon, row, column},
++};
++use futures::SinkExt;
++use cosmic::cosmic_config::{Config, CosmicConfigEntry};
++use cosmic_app_list_config::AppListConfig;
++use serde_json::Value;
++use std::{sync::LazyLock, time::Duration};
++
++static MAIN_ID: LazyLock<Id> =
++    LazyLock::new(|| Id::new("sway-app-list"));
++
++#[derive(Clone, Debug, PartialEq, Eq)]
++struct Window {
++    id: u64,
++    title: String,
++    app_id: String,
++    icon: String,
++    focused: bool,
++}
++
++fn desktop_entry(app_id: &str) -> Option<DesktopEntry> {
++    let app_id = app_id.strip_suffix(".desktop").unwrap_or(app_id);
++    let locales = get_languages_from_env();
++
++    if !app_id.is_empty() && !app_id.contains('/') {
++        for path in fde::default_paths() {
++            for name in [app_id.to_string(), app_id.to_lowercase()] {
++                let file = path.join(format!("{name}.desktop"));
++
++                if let Ok(entry) = DesktopEntry::from_path(
++                    file, Some(&locales)
++                ) {
++                    return Some(entry);
++                }
++            }
++        }
++    }
++
++    None
++}
++
++fn application_icon(app_id: &str) -> String {
++    if let Some(entry) = desktop_entry(app_id) {
++        if let Some(icon) = entry.icon() {
++            return icon.to_string();
++        }
++    }
++
++    if app_id.eq_ignore_ascii_case("xterm") {
++        "utilities-terminal".into()
++    } else {
++        "application-x-executable".into()
++    }
++}
++
++fn collect_windows(node: &Value, windows: &mut Vec<Window>) {
++    let app_id = node["app_id"].as_str()
++        .or_else(|| node["window_properties"]["class"].as_str());
++
++    if let Some(app_id) = app_id {
++        if let Some(id) = node["id"].as_u64() {
++            windows.push(Window {
++                id,
++                title: node["name"].as_str()
++                    .unwrap_or(app_id).to_string(),
++                app_id: app_id.to_string(),
++                icon: application_icon(app_id),
++                focused: node["focused"].as_bool().unwrap_or(false),
++            });
++        }
++    }
++
++    for key in ["nodes", "floating_nodes"] {
++        if let Some(children) = node[key].as_array() {
++            for child in children {
++                collect_windows(child, windows);
++            }
++        }
++    }
++}
++
++async fn read_windows() -> Option<Vec<Window>> {
++    let result = tokio::process::Command::new("/usr/local/bin/swaymsg")
++        .arg("-s")
++        .arg(std::env::var_os("COSMIC_SWAY_SOCKET")?)
++        .args(["-r", "-t", "get_tree"])
++        .output().await.ok()?;
++
++    if !result.status.success() {
++        return None;
++    }
++
++    let tree: Value = serde_json::from_slice(&result.stdout).ok()?;
++    let mut windows = Vec::new();
++    collect_windows(&tree, &mut windows);
++    Some(windows)
++}
++
++#[derive(Debug, Clone)]
++enum Message {
++    Updated(Vec<Window>),
++    Focus(u64),
++    Launch(String),
++    OpenMenu(String),
++    TogglePin(String),
++    CloseWindows(String),
++    PopupClosed(cosmic::iced::window::Id),
++}
++
++struct SwayAppList {
++    core: app::Core,
++    windows: Vec<Window>,
++    favorites: Vec<String>,
++    popup: Option<(cosmic::iced::window::Id, String)>,
++}
++
++pub fn run() -> cosmic::iced::Result {
++    cosmic::applet::run::<SwayAppList>(())
++}
++
++impl SwayAppList {
++    fn close_menu(&mut self) -> app::Task<Message> {
++        if let Some((id, _)) = self.popup.take() {
++            return cosmic::surface::surface_task(
++                cosmic::surface::action::destroy_popup(id)
++            );
++        }
++        Task::none()
++    }
++
++    fn is_pinned(&self, app_id: &str) -> bool {
++        self.favorites.iter().any(|f| {
++            f.strip_suffix(".desktop").unwrap_or(f)
++                .eq_ignore_ascii_case(
++                    app_id.strip_suffix(".desktop").unwrap_or(app_id)
++                )
++        })
++    }
++}
++
++impl cosmic::Application for SwayAppList {
++    type Executor = cosmic::SingleThreadExecutor;
++    type Flags = ();
++    type Message = Message;
++
++    const APP_ID: &'static str = "com.system76.CosmicAppList";
++
++    fn init(core: app::Core, _: ()) -> (Self, app::Task<Message>) {
++        let favorites = Config::new(Self::APP_ID, AppListConfig::VERSION)
++            .ok()
++            .and_then(|c| AppListConfig::get_entry(&c).ok())
++            .unwrap_or_default()
++            .favorites;
++
++        (Self { core, windows: Vec::new(), favorites, popup: None }, Task::none())
++    }
++
++    fn core(&self) -> &app::Core {
++        &self.core
++    }
++
++    fn core_mut(&mut self) -> &mut app::Core {
++        &mut self.core
++    }
++
++    fn update(&mut self, message: Message) -> app::Task<Message> {
++        match message {
++            Message::Updated(windows) => self.windows = windows,
++            Message::Launch(app_id) => {
++                if let Some(entry) = desktop_entry(&app_id) {
++                    if let Some(exec) = entry.exec() {
++                        let exec = exec.to_string();
++                        let terminal = entry.terminal();
++
++                        tokio::spawn(async move {
++                            cosmic::desktop::spawn_desktop_exec(
++                                exec,
++                                Vec::<(String, String)>::new(),
++                                Some(app_id.as_str()),
++                                terminal,
++                            ).await;
++                        });
++                    }
++                }
++            }
++            Message::OpenMenu(app_id) => {
++                if self.popup.is_some() {
++                    return self.close_menu();
++                }
++
++                return cosmic::surface::surface_task(
++                    cosmic::surface::action::app_popup(
++                        |_| Default::default(),
++                        move |app: &mut Self| {
++                            let id = cosmic::iced::window::Id::unique();
++                            app.popup = Some((id, app_id.clone()));
++                            app.core.applet.get_popup_settings(
++                                app.core.main_window_id().unwrap(),
++                                id, None, None, None,
++                            )
++                        },
++                        None,
++                    )
++                );
++            }
++            Message::TogglePin(app_id) => {
++                let mut favorites = self.favorites.clone();
++
++                if self.is_pinned(&app_id) {
++                    favorites.retain(|f| {
++                        !f.strip_suffix(".desktop").unwrap_or(f)
++                            .eq_ignore_ascii_case(
++                                app_id.strip_suffix(".desktop")
++                                    .unwrap_or(&app_id)
++                            )
++                    });
++                } else if desktop_entry(&app_id).is_some() {
++                    favorites.push(app_id);
++                }
++
++                if let Ok(config) =
++                    Config::new(Self::APP_ID, AppListConfig::VERSION)
++                {
++                    let mut settings = AppListConfig::get_entry(&config)
++                        .unwrap_or_default();
++
++                    settings.favorites = favorites.clone();
++
++                    if settings.write_entry(&config).is_ok() {
++                        self.favorites = favorites;
++                    }
++                }
++
++                return self.close_menu();
++            }
++            Message::CloseWindows(app_id) => {
++                if let Some(socket) = std::env::var_os("COSMIC_SWAY_SOCKET") {
++                    for window in &self.windows {
++                        if window.app_id.eq_ignore_ascii_case(&app_id) {
++                            let _ = std::process::Command::new(
++                                "/usr/local/bin/swaymsg"
++                            )
++                            .arg("-s")
++                            .arg(&socket)
++                            .arg(format!("[con_id={}] kill", window.id))
++                            .output();
++                        }
++                    }
++                }
++                return self.close_menu();
++            }
++            Message::PopupClosed(id) => {
++                if self.popup.as_ref().is_some_and(|p| p.0 == id) {
++                    self.popup = None;
++                }
++            }
++            Message::Focus(id) => {
++                if let Some(socket) = std::env::var_os("COSMIC_SWAY_SOCKET") {
++                    let _ = std::process::Command::new("/usr/local/bin/swaymsg")
++                        .arg("-s")
++                        .arg(socket)
++                        .arg(format!("[con_id={id}] focus"))
++                        .output();
++                }
++            }
++        }
++        Task::none()
++    }
++
++    fn subscription(&self) -> Subscription<Message> {
++        Subscription::run(|| {
++            cosmic::iced::stream::channel(
++                1,
++                |mut output: futures::channel::mpsc::Sender<Message>| async move {
++                    let mut previous = Vec::new();
++
++                    loop {
++                        if let Some(windows) = read_windows().await {
++                            if windows != previous {
++                                previous = windows.clone();
++
++                                if output.send(Message::Updated(windows))
++                                    .await.is_err()
++                                {
++                                    break;
++                                }
++                            }
++                        }
++
++                        tokio::time::sleep(Duration::from_secs(1)).await;
++                    }
++                },
++            )
++        })
++    }
++
++    fn view(&self) -> Element<'_, Message> {
++        use cosmic::iced::widget::button as iced_button;
++        use std::collections::BTreeMap;
++
++        let size = self.core.applet.suggested_size(true).0;
++
++        let mut groups: BTreeMap<String, Vec<&Window>> =
++            BTreeMap::new();
++
++        for window in &self.windows {
++            groups.entry(window.app_id.to_lowercase())
++                .or_default()
++                .push(window);
++        }
++
++        let mut items = Vec::new();
++
++        for favorite in &self.favorites {
++            let key = favorite.strip_suffix(".desktop")
++                .unwrap_or(favorite)
++                .to_lowercase();
++
++            let group = groups.remove(&key).unwrap_or_default();
++            items.push((favorite.clone(), group));
++        }
++
++        items.extend(groups);
++
++        let buttons = items.into_iter().map(|(app_id, group)| {
++            let focused = group.iter().position(|w| w.focused);
++
++            let (icon_name, action) = if group.is_empty() {
++                (application_icon(&app_id), Message::Launch(app_id.clone()))
++            } else {
++                let next = focused
++                    .map(|i| (i + 1) % group.len())
++                    .unwrap_or(0);
++
++                (group[0].icon.clone(), Message::Focus(group[next].id))
++            };
++
++            let image = icon::from_name(icon_name)
++                .size(size as u16);
++
++            let content: Element<'_, Message> = if group.len() > 1 {
++                cosmic::iced::widget::row![
++                    image,
++                    cosmic::widget::text::caption(group.len().to_string())
++                ]
++                .align_y(cosmic::iced::Alignment::Center)
++                .spacing(2)
++                .into()
++            } else {
++                image.into()
++            };
++
++            cosmic::iced::widget::mouse_area(
++                iced_button(content)
++                .padding(4)
++                .class(if focused.is_some() {
++                    cosmic::theme::iced::Button::Primary
++                } else {
++                    cosmic::theme::iced::Button::Custom(Box::new(
++                        |theme: &cosmic::Theme, _| iced_button::Style {
++                            background: None,
++                            text_color: theme.current_container()
++                                .component.on.into(),
++                            ..Default::default()
++                        }
++                    ))
++                })
++                .on_press(action)
++            )
++            .on_right_release(Message::OpenMenu(app_id))
++            .into()
++        });
++
++        let content: Element<_> = if self.core.applet.is_horizontal() {
++            row::with_children(buttons).spacing(4).into()
++        } else {
++            column::with_children(buttons).spacing(4).into()
++        };
++
++        autosize::autosize(container(content), MAIN_ID.clone()).into()
++    }
++
++    fn on_close_requested(
++        &self, id: cosmic::iced::window::Id
++    ) -> Option<Message> {
++        Some(Message::PopupClosed(id))
++    }
++
++    fn view_window(
++        &self, id: cosmic::iced::window::Id
++    ) -> Element<'_, Message> {
++        use cosmic::applet::menu_button;
++        use cosmic::widget::text;
++
++        let Some((popup_id, app_id)) = &self.popup else {
++            return text::body("").into();
++        };
++
++        if *popup_id != id {
++            return text::body("").into();
++        }
++
++        let mut items = vec![
++            text::title4(app_id).into()
++        ];
++
++        if desktop_entry(app_id).is_some() {
++            items.push(
++                menu_button(text::body("Open new window"))
++                    .on_press(Message::Launch(app_id.clone()))
++                    .into()
++            );
++
++            items.push(
++                menu_button(text::body(if self.is_pinned(app_id) {
++                    "Unpin from dock"
++                } else {
++                    "Pin to dock"
++                }))
++                .on_press(Message::TogglePin(app_id.clone()))
++                .into()
++            );
++        }
++
++        if self.windows.iter().any(|w| {
++            w.app_id.eq_ignore_ascii_case(app_id)
++        }) {
++            items.push(
++                menu_button(text::body("Close all application windows"))
++                    .on_press(Message::CloseWindows(app_id.clone()))
++                    .into()
++            );
++        }
++
++        let content = column::with_children(items)
++            .spacing(8)
++            .padding(8);
++
++        self.core.applet.popup_container(content).into()
++    }
++
++    fn style(&self) -> Option<cosmic::iced::theme::Style> {
++        Some(cosmic::applet::style())
++    }
++}
 diff --git a/cosmic-applet-audio/src/sndio.rs b/cosmic-applet-audio/src/sndio.rs
 new file mode 100644
 index 00000000..3c86da81
@@ -567,252 +1147,6 @@ index 00000000..3c86da81
 +pub fn set_mute(name: &str, mute: bool) -> bool {
 +    write_control(name, if mute { "1" } else { "0" })
 +}
-diff --git a/cosmic-applet-workspaces/src/sway.rs b/cosmic-applet-workspaces/src/sway.rs
-new file mode 100644
-index 00000000..80adeb17
---- /dev/null
-+++ b/cosmic-applet-workspaces/src/sway.rs
-@@ -0,0 +1,186 @@
-+// SPDX-License-Identifier: GPL-3.0-only
-+
-+use cosmic::{
-+    Element, Task, Theme, app,
-+    iced::{
-+        self, Alignment, Length, Subscription,
-+        widget::{button, column, row},
-+    },
-+    widget::{Id, autosize, container, space},
-+};
-+
-+use futures::SinkExt;
-+use std::{sync::LazyLock, time::Duration};
-+
-+static MAIN_ID: LazyLock<Id> =
-+    LazyLock::new(|| Id::new("sway-workspaces"));
-+
-+#[derive(Clone, Debug)]
-+struct Workspace {
-+    number: i64,
-+    name: String,
-+    focused: bool,
-+}
-+
-+#[derive(Clone, Debug)]
-+enum Message {
-+    Updated(Vec<Workspace>),
-+    Switch(i64),
-+}
-+
-+struct SwayWorkspaces {
-+    core: app::Core,
-+    workspaces: Vec<Workspace>,
-+}
-+
-+pub fn run() -> cosmic::iced::Result {
-+    cosmic::applet::run::<SwayWorkspaces>(())
-+}
-+
-+async fn read_workspaces() -> Option<Vec<Workspace>> {
-+    let result = tokio::process::Command::new("/usr/local/bin/swaymsg")
-+        .arg("-s")
-+        .arg(std::env::var_os("COSMIC_SWAY_SOCKET")?)
-+        .args(["-r", "-t", "get_workspaces"])
-+        .output()
-+        .await
-+        .ok()?;
-+
-+    if !result.status.success() {
-+        return None;
-+    }
-+
-+    let values: Vec<serde_json::Value> =
-+        serde_json::from_slice(&result.stdout).ok()?;
-+
-+    let mut list: Vec<_> = values.iter().filter_map(|w| {
-+        let number = w["num"].as_i64()?;
-+        if number < 0 {
-+            return None;
-+        }
-+
-+        Some(Workspace {
-+            number,
-+            name: w["name"].as_str()?.to_owned(),
-+            focused: w["focused"].as_bool().unwrap_or(false),
-+        })
-+    }).collect();
-+
-+    list.sort_by_key(|w| w.number);
-+    Some(list)
-+}
-+
-+impl cosmic::Application for SwayWorkspaces {
-+    type Message = Message;
-+    type Executor = cosmic::SingleThreadExecutor;
-+    type Flags = ();
-+    const APP_ID: &'static str = "com.system76.CosmicWorkspacesApplet";
-+
-+    fn init(core: app::Core, _: ()) -> (Self, app::Task<Message>) {
-+        (
-+            Self {
-+                core,
-+                workspaces: Vec::new(),
-+            },
-+            Task::none(),
-+        )
-+    }
-+
-+    fn core(&self) -> &app::Core {
-+        &self.core
-+    }
-+
-+    fn core_mut(&mut self) -> &mut app::Core {
-+        &mut self.core
-+    }
-+
-+    fn update(&mut self, message: Message) -> app::Task<Message> {
-+        match message {
-+            Message::Updated(list) => self.workspaces = list,
-+            Message::Switch(number) => {
-+                let _ = std::process::Command::new("/usr/local/bin/swaymsg")
-+                    .arg("-s")
-+                    .arg(std::env::var_os("COSMIC_SWAY_SOCKET").unwrap_or_default())
-+                    .args(["workspace", "number", &number.to_string()])
-+                    .output();
-+            }
-+        }
-+        Task::none()
-+    }
-+
-+    fn subscription(&self) -> Subscription<Message> {
-+        Subscription::run(|| {
-+            iced::stream::channel(
-+                1,
-+                |mut output: futures::channel::mpsc::Sender<Message>| async move {
-+                    loop {
-+                        if let Some(list) = read_workspaces().await {
-+                            if output.send(Message::Updated(list)).await.is_err() {
-+                                break;
-+                            }
-+                        }
-+                        tokio::time::sleep(Duration::from_millis(500)).await;
-+                    }
-+                },
-+            )
-+        })
-+    }
-+
-+    fn view(&self) -> Element<'_, Message> {
-+        let horizontal = self.core.applet.is_horizontal();
-+        let size = self.core.applet.suggested_size(true).0
-+            + self.core.applet.suggested_padding(true).1 * 2;
-+
-+        let buttons = self.workspaces.iter().map(|w| {
-+            let label = self.core.applet.text(&w.name)
-+                .font(cosmic::font::bold());
-+
-+            let content = row![
-+                label,
-+                space::vertical().height(Length::Fixed(size as f32))
-+            ].align_y(Alignment::Center);
-+
-+            button(content)
-+                .padding(4)
-+                .class(if w.focused {
-+                    cosmic::theme::iced::Button::Primary
-+                } else {
-+                    cosmic::theme::iced::Button::Custom(Box::new(
-+                        |theme: &Theme, _| button::Style {
-+                            background: None,
-+                            text_color: theme.current_container()
-+                                .component.on.into(),
-+                            ..Default::default()
-+                        }
-+                    ))
-+                })
-+                .on_press(Message::Switch(w.number))
-+                .into()
-+        });
-+
-+        let next = self.workspaces.iter()
-+            .map(|w| w.number)
-+            .max()
-+            .unwrap_or(0) + 1;
-+
-+        let add: Element<'_, Message> =
-+            button(self.core.applet.text("+").font(cosmic::font::bold()))
-+                .padding(4)
-+                .on_press(Message::Switch(next))
-+                .into();
-+
-+        let buttons = buttons.chain(std::iter::once(add));
-+
-+        let content: Element<_> = if horizontal {
-+            row(buttons).spacing(4).into()
-+        } else {
-+            column(buttons).spacing(4).into()
-+        };
-+
-+        autosize::autosize(container(content), MAIN_ID.clone()).into()
-+    }
-+
-+    fn style(&self) -> Option<cosmic::iced::theme::Style> {
-+        Some(cosmic::applet::style())
-+    }
-+}
-diff --git a/cosmic-applet-network/Cargo.toml b/cosmic-applet-network/Cargo.toml
-index ece16476..4b6db8ff 100644
---- a/cosmic-applet-network/Cargo.toml
-+++ b/cosmic-applet-network/Cargo.toml
-@@ -5,7 +5,6 @@ edition = "2024"
- license = "GPL-3.0-or-later"
- 
- [dependencies]
--async-fn-stream = "0.3"
- futures.workspace = true
- futures-util.workspace = true
- i18n-embed-fl.workspace = true
-@@ -23,7 +22,10 @@ tokio.workspace = true
- tracing-log.workspace = true
- tracing-subscriber.workspace = true
- tracing.workspace = true
-+
-+[target.'cfg(not(target_os = "openbsd"))'.dependencies]
-+nmrs = "3.5.2"
-+async-fn-stream = "0.3"
- indexmap = "2.13.0"
- secure-string = "0.3.0"
- uuid = { version = "1.21.0", features = ["v4"] }
--nmrs = "3.5.2"
-diff --git a/cosmic-applet-network/src/lib.rs b/cosmic-applet-network/src/lib.rs
-index f1ce1c6e..8be9681e 100644
---- a/cosmic-applet-network/src/lib.rs
-+++ b/cosmic-applet-network/src/lib.rs
-@@ -1,12 +1,24 @@
- // SPDX-License-Identifier: GPL-3.0-or-later
- 
-+#[cfg(not(target_os = "openbsd"))]
- mod app;
-+
-+#[cfg(not(target_os = "openbsd"))]
- mod config;
-+
-+#[cfg(target_os = "openbsd")]
-+mod openbsd;
-+
- mod localize;
- 
- use crate::localize::localize;
- 
- pub fn run() -> cosmic::iced::Result {
-     localize();
--    app::run()
-+
-+    #[cfg(target_os = "openbsd")]
-+    return openbsd::run();
-+
-+    #[cfg(not(target_os = "openbsd"))]
-+    return app::run();
- }
 diff --git a/cosmic-applet-network/src/openbsd.rs b/cosmic-applet-network/src/openbsd.rs
 new file mode 100644
 index 00000000..7f836941
@@ -1022,6 +1356,198 @@ index 00000000..7f836941
 +                },
 +            )
 +        })
++    }
++
++    fn style(&self) -> Option<cosmic::iced::theme::Style> {
++        Some(cosmic::applet::style())
++    }
++}
+diff --git a/cosmic-applet-workspaces/src/sway.rs b/cosmic-applet-workspaces/src/sway.rs
+new file mode 100644
+index 00000000..80adeb17
+--- /dev/null
++++ b/cosmic-applet-workspaces/src/sway.rs
+@@ -0,0 +1,186 @@
++// SPDX-License-Identifier: GPL-3.0-only
++
++use cosmic::{
++    Element, Task, Theme, app,
++    iced::{
++        self, Alignment, Length, Subscription,
++        widget::{button, column, row},
++    },
++    widget::{Id, autosize, container, space},
++};
++
++use futures::SinkExt;
++use std::{sync::LazyLock, time::Duration};
++
++static MAIN_ID: LazyLock<Id> =
++    LazyLock::new(|| Id::new("sway-workspaces"));
++
++#[derive(Clone, Debug)]
++struct Workspace {
++    number: i64,
++    name: String,
++    focused: bool,
++}
++
++#[derive(Clone, Debug)]
++enum Message {
++    Updated(Vec<Workspace>),
++    Switch(i64),
++}
++
++struct SwayWorkspaces {
++    core: app::Core,
++    workspaces: Vec<Workspace>,
++}
++
++pub fn run() -> cosmic::iced::Result {
++    cosmic::applet::run::<SwayWorkspaces>(())
++}
++
++async fn read_workspaces() -> Option<Vec<Workspace>> {
++    let result = tokio::process::Command::new("/usr/local/bin/swaymsg")
++        .arg("-s")
++        .arg(std::env::var_os("COSMIC_SWAY_SOCKET")?)
++        .args(["-r", "-t", "get_workspaces"])
++        .output()
++        .await
++        .ok()?;
++
++    if !result.status.success() {
++        return None;
++    }
++
++    let values: Vec<serde_json::Value> =
++        serde_json::from_slice(&result.stdout).ok()?;
++
++    let mut list: Vec<_> = values.iter().filter_map(|w| {
++        let number = w["num"].as_i64()?;
++        if number < 0 {
++            return None;
++        }
++
++        Some(Workspace {
++            number,
++            name: w["name"].as_str()?.to_owned(),
++            focused: w["focused"].as_bool().unwrap_or(false),
++        })
++    }).collect();
++
++    list.sort_by_key(|w| w.number);
++    Some(list)
++}
++
++impl cosmic::Application for SwayWorkspaces {
++    type Message = Message;
++    type Executor = cosmic::SingleThreadExecutor;
++    type Flags = ();
++    const APP_ID: &'static str = "com.system76.CosmicWorkspacesApplet";
++
++    fn init(core: app::Core, _: ()) -> (Self, app::Task<Message>) {
++        (
++            Self {
++                core,
++                workspaces: Vec::new(),
++            },
++            Task::none(),
++        )
++    }
++
++    fn core(&self) -> &app::Core {
++        &self.core
++    }
++
++    fn core_mut(&mut self) -> &mut app::Core {
++        &mut self.core
++    }
++
++    fn update(&mut self, message: Message) -> app::Task<Message> {
++        match message {
++            Message::Updated(list) => self.workspaces = list,
++            Message::Switch(number) => {
++                let _ = std::process::Command::new("/usr/local/bin/swaymsg")
++                    .arg("-s")
++                    .arg(std::env::var_os("COSMIC_SWAY_SOCKET").unwrap_or_default())
++                    .args(["workspace", "number", &number.to_string()])
++                    .output();
++            }
++        }
++        Task::none()
++    }
++
++    fn subscription(&self) -> Subscription<Message> {
++        Subscription::run(|| {
++            iced::stream::channel(
++                1,
++                |mut output: futures::channel::mpsc::Sender<Message>| async move {
++                    loop {
++                        if let Some(list) = read_workspaces().await {
++                            if output.send(Message::Updated(list)).await.is_err() {
++                                break;
++                            }
++                        }
++                        tokio::time::sleep(Duration::from_millis(500)).await;
++                    }
++                },
++            )
++        })
++    }
++
++    fn view(&self) -> Element<'_, Message> {
++        let horizontal = self.core.applet.is_horizontal();
++        let size = self.core.applet.suggested_size(true).0
++            + self.core.applet.suggested_padding(true).1 * 2;
++
++        let buttons = self.workspaces.iter().map(|w| {
++            let label = self.core.applet.text(&w.name)
++                .font(cosmic::font::bold());
++
++            let content = row![
++                label,
++                space::vertical().height(Length::Fixed(size as f32))
++            ].align_y(Alignment::Center);
++
++            button(content)
++                .padding(4)
++                .class(if w.focused {
++                    cosmic::theme::iced::Button::Primary
++                } else {
++                    cosmic::theme::iced::Button::Custom(Box::new(
++                        |theme: &Theme, _| button::Style {
++                            background: None,
++                            text_color: theme.current_container()
++                                .component.on.into(),
++                            ..Default::default()
++                        }
++                    ))
++                })
++                .on_press(Message::Switch(w.number))
++                .into()
++        });
++
++        let next = self.workspaces.iter()
++            .map(|w| w.number)
++            .max()
++            .unwrap_or(0) + 1;
++
++        let add: Element<'_, Message> =
++            button(self.core.applet.text("+").font(cosmic::font::bold()))
++                .padding(4)
++                .on_press(Message::Switch(next))
++                .into();
++
++        let buttons = buttons.chain(std::iter::once(add));
++
++        let content: Element<_> = if horizontal {
++            row(buttons).spacing(4).into()
++        } else {
++            column(buttons).spacing(4).into()
++        };
++
++        autosize::autosize(container(content), MAIN_ID.clone()).into()
 +    }
 +
 +    fn style(&self) -> Option<cosmic::iced::theme::Style> {
