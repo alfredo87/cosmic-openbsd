@@ -55,566 +55,6 @@ index 51079cc4..c989b4e7 100644
 +
      app::run()
  }
-diff --git a/cosmic-app-list/src/wayland_handler.rs b/cosmic-app-list/src/wayland_handler.rs
-index 03c16973..2ad3d2c4 100644
---- a/cosmic-app-list/src/wayland_handler.rs
-+++ b/cosmic-app-list/src/wayland_handler.rs
-@@ -492,8 +492,17 @@ impl AppData {
-             capturer: self.screencopy_state.capturer().clone(),
-         };
-         std::thread::spawn(move || {
--            let name = c"app-list-screencopy";
--            let Ok(fd) = rustix::fs::memfd_create(name, rustix::fs::MemfdFlags::CLOEXEC) else {
-+            #[cfg(not(target_os = "openbsd"))]
-+            let fd = rustix::fs::memfd_create(
-+                c"app-list-screencopy",
-+                rustix::fs::MemfdFlags::CLOEXEC,
-+            );
-+
-+            #[cfg(target_os = "openbsd")]
-+            let fd = tempfile::tempfile()
-+                .map(std::os::fd::OwnedFd::from);
-+
-+            let Ok(fd) = fd else {
-                 tracing::error!("Failed to get fd for capture");
-                 return;
-             };
-diff --git a/cosmic-applet-audio/src/lib.rs b/cosmic-applet-audio/src/lib.rs
-index 38b93e1e..58da6593 100644
---- a/cosmic-applet-audio/src/lib.rs
-+++ b/cosmic-applet-audio/src/lib.rs
-@@ -4,6 +4,8 @@
- mod localize;
- mod model;
- mod mouse_area;
-+#[cfg(target_os = "openbsd")]
-+mod sndio;
- 
- use crate::localize::localize;
- use config::{AudioAppletConfig, amplification_sink, amplification_source};
-@@ -146,6 +148,8 @@ pub enum Message {
-     Rectangle(RectangleUpdate<u32>),
-     SetDefaultSink(usize),
-     SetDefaultSource(usize),
-+    #[cfg(target_os = "openbsd")]
-+    SndioState(sndio::Snapshot),
-     SetSinkVolume(u32),
-     SetSourceVolume(u32),
-     Subscription(audio_client::Event),
-@@ -269,6 +273,10 @@ impl cosmic::Application for Audio {
-         (
-             Self {
-                 core,
-+                #[cfg(target_os = "openbsd")]
-+                max_sink_volume: 100,
-+                #[cfg(target_os = "openbsd")]
-+                max_source_volume: 100,
-                 ..Default::default()
-             },
-             Task::none(),
-@@ -315,14 +323,14 @@ impl cosmic::Application for Audio {
-                             let new_id = window::Id::unique();
-                             app.popup.replace(new_id);
- 
--                            (app.max_sink_volume, app.sink_breakpoints) = if amplification_sink() {
-+                            (app.max_sink_volume, app.sink_breakpoints) = if !cfg!(target_os = "openbsd") && amplification_sink() {
-                                 (150, &[100][..])
-                             } else {
-                                 (100, &[][..])
-                             };
- 
-                             (app.max_source_volume, app.source_breakpoints) =
--                                if amplification_source() {
-+                                if !cfg!(target_os = "openbsd") && amplification_source() {
-                                     (150, &[100][..])
-                                 } else {
-                                     (100, &[][..])
-@@ -364,6 +372,10 @@ impl cosmic::Application for Audio {
-                     IsOpen::Input
-                 }
-             }
-+            #[cfg(target_os = "openbsd")]
-+            Message::SndioState(state) => {
-+                self.model.update_sndio(&state);
-+            }
-             Message::Subscription(message) => {
-                 self.model.update(message);
-             }
-@@ -391,6 +403,15 @@ impl cosmic::Application for Audio {
-             }
- 
-             Message::ToggleSinkMute => {
-+                #[cfg(target_os = "openbsd")]
-+                {
-+                    let mute = !self.model.active_sink.mute;
-+                    if sndio::set_mute("output.mute", mute) {
-+                        self.model.active_sink.mute = mute;
-+                    }
-+                }
-+
-+                #[cfg(not(target_os = "openbsd"))]
-                 if let Some(ref mut client) = self.audio_client {
-                     futures::executor::block_on(async {
-                         _ = client.conn.sink_mute_toggle().await;
-@@ -399,6 +420,15 @@ impl cosmic::Application for Audio {
-             }
- 
-             Message::ToggleSourceMute => {
-+                #[cfg(target_os = "openbsd")]
-+                {
-+                    let mute = !self.model.active_source.mute;
-+                    if sndio::set_mute("input.mute", mute) {
-+                        self.model.active_source.mute = mute;
-+                    }
-+                }
-+
-+                #[cfg(not(target_os = "openbsd"))]
-                 if let Some(ref mut client) = self.audio_client {
-                     futures::executor::block_on(async {
-                         _ = client.conn.source_mute_toggle().await;
-@@ -407,10 +437,18 @@ impl cosmic::Application for Audio {
-             }
- 
-             Message::SetSinkVolume(volume) => {
-+                #[cfg(target_os = "openbsd")]
-+                let volume = volume.min(100);
-+                #[cfg(target_os = "openbsd")]
-+                if !sndio::set_volume("output.level", volume) {
-+                    return Task::none();
-+                }
-+
-                 self.applied_sink_volume
-                     .store(volume, atomic::Ordering::Relaxed);
-                 self.model.active_sink.volume = volume;
-                 self.model.active_sink.volume_text = volume.to_string();
-+                #[cfg(not(target_os = "openbsd"))]
-                 if let Some(mut client) = self.audio_client.take() {
-                     let volume = Arc::clone(&self.applied_sink_volume);
-                     return cosmic::Task::future(async move {
-@@ -425,10 +463,18 @@ impl cosmic::Application for Audio {
-             }
- 
-             Message::SetSourceVolume(volume) => {
-+                #[cfg(target_os = "openbsd")]
-+                let volume = volume.min(100);
-+                #[cfg(target_os = "openbsd")]
-+                if !sndio::set_volume("input.level", volume) {
-+                    return Task::none();
-+                }
-+
-                 self.applied_source_volume
-                     .store(volume, atomic::Ordering::Relaxed);
-                 self.model.active_source.volume = volume;
-                 self.model.active_source.volume_text = volume.to_string();
-+                #[cfg(not(target_os = "openbsd"))]
-                 if let Some(mut client) = self.audio_client.take() {
-                     let volume = Arc::clone(&self.applied_source_volume);
-                     return cosmic::Task::future(async move {
-@@ -567,6 +613,7 @@ impl cosmic::Application for Audio {
-             }),
-             mpris_subscription::mpris_subscription(0).map(Message::Mpris),
-             activation_token_subscription(0).map(Message::Token),
-+            #[cfg(not(target_os = "openbsd"))]
-             Subscription::run(|| {
-                 iced::stream::channel(
-                     1,
-@@ -610,6 +657,22 @@ impl cosmic::Application for Audio {
-                     },
-                 )
-             }),
-+            #[cfg(target_os = "openbsd")]
-+            Subscription::run(|| {
-+                iced::stream::channel(
-+                    1,
-+                    move |mut emitter: futures::channel::mpsc::Sender<_>| async move {
-+                        loop {
-+                            if let Some(state) = sndio::Snapshot::read().await {
-+                                if emitter.send(Message::SndioState(state)).await.is_err() {
-+                                    break;
-+                                }
-+                            }
-+                            tokio::time::sleep(Duration::from_secs(1)).await;
-+                        }
-+                    },
-+                )
-+            }),
-             rectangle_tracker_subscription(0).map(|update| Message::Rectangle(update.1)),
-         ])
-     }
-diff --git a/cosmic-applet-audio/src/model.rs b/cosmic-applet-audio/src/model.rs
-index 42c76b3c..565d02d8 100644
---- a/cosmic-applet-audio/src/model.rs
-+++ b/cosmic-applet-audio/src/model.rs
-@@ -391,3 +391,43 @@ fn node_name(route: &str, node: &str) -> Arc<str> {
-     }
-     .into()
- }
-+
-+
-+#[cfg(target_os = "openbsd")]
-+impl Model {
-+    pub fn update_sndio(&mut self, state: &crate::sndio::Snapshot) {
-+        fn node(id: u32, name: &str, volume: u32, mute: bool) -> Nodes {
-+            Nodes {
-+                active: Some(0),
-+                sorted_display: vec![Arc::from(name)].into_boxed_slice(),
-+                sorted_index: vec![0].into_boxed_slice(),
-+                balance: vec![None],
-+                card_profile_device: vec![None],
-+                description: vec![name.to_owned()],
-+                devices: vec![None],
-+                display: vec![Arc::from(name)],
-+                mute: vec![mute],
-+                name: vec![name.to_owned()],
-+                id: vec![id],
-+                volume: vec![volume],
-+            }
-+        }
-+
-+        self.sinks = node(1, "sndio output", state.output_volume, state.output_mute);
-+        self.sources = node(2, "sndio input", state.input_volume, state.input_mute);
-+        self.default_sink = Some(1);
-+        self.default_source = Some(2);
-+
-+        self.active_sink = ActiveNode {
-+            volume: state.output_volume,
-+            volume_text: state.output_volume.to_string(),
-+            mute: state.output_mute,
-+        };
-+
-+        self.active_source = ActiveNode {
-+            volume: state.input_volume,
-+            volume_text: state.input_volume.to_string(),
-+            mute: state.input_mute,
-+        };
-+    }
-+}
-diff --git a/cosmic-applet-network/Cargo.toml b/cosmic-applet-network/Cargo.toml
-index ece16476..4b6db8ff 100644
---- a/cosmic-applet-network/Cargo.toml
-+++ b/cosmic-applet-network/Cargo.toml
-@@ -5,7 +5,6 @@ edition = "2024"
- license = "GPL-3.0-or-later"
- 
- [dependencies]
--async-fn-stream = "0.3"
- futures.workspace = true
- futures-util.workspace = true
- i18n-embed-fl.workspace = true
-@@ -23,7 +22,10 @@ tokio.workspace = true
- tracing-log.workspace = true
- tracing-subscriber.workspace = true
- tracing.workspace = true
-+
-+[target.'cfg(not(target_os = "openbsd"))'.dependencies]
-+nmrs = "3.5.2"
-+async-fn-stream = "0.3"
- indexmap = "2.13.0"
- secure-string = "0.3.0"
- uuid = { version = "1.21.0", features = ["v4"] }
--nmrs = "3.5.2"
-diff --git a/cosmic-applet-network/src/lib.rs b/cosmic-applet-network/src/lib.rs
-index f1ce1c6e..8be9681e 100644
---- a/cosmic-applet-network/src/lib.rs
-+++ b/cosmic-applet-network/src/lib.rs
-@@ -1,12 +1,24 @@
- // SPDX-License-Identifier: GPL-3.0-or-later
- 
-+#[cfg(not(target_os = "openbsd"))]
- mod app;
-+
-+#[cfg(not(target_os = "openbsd"))]
- mod config;
-+
-+#[cfg(target_os = "openbsd")]
-+mod openbsd;
-+
- mod localize;
- 
- use crate::localize::localize;
- 
- pub fn run() -> cosmic::iced::Result {
-     localize();
--    app::run()
-+
-+    #[cfg(target_os = "openbsd")]
-+    return openbsd::run();
-+
-+    #[cfg(not(target_os = "openbsd"))]
-+    return app::run();
- }
-diff --git a/cosmic-applet-power/src/lib.rs b/cosmic-applet-power/src/lib.rs
-index 3bdfbb13..e97fe79e 100644
---- a/cosmic-applet-power/src/lib.rs
-+++ b/cosmic-applet-power/src/lib.rs
-@@ -50,6 +50,10 @@ struct Power {
-     popup: Option<window::Id>,
-     token_tx: Option<calloop::channel::Sender<TokenRequest>>,
-     subsurface_id: window::Id,
-+    #[cfg(target_os = "openbsd")]
-+    pending: Option<PowerAction>,
-+    #[cfg(target_os = "openbsd")]
-+    power_error: Option<String>,
- }
- 
- #[derive(Debug, Clone, Copy)]
-@@ -77,6 +81,12 @@ impl PowerAction {
- #[derive(Debug, Clone)]
- enum Message {
-     Action(PowerAction),
-+    #[cfg(target_os = "openbsd")]
-+    Confirm,
-+    #[cfg(target_os = "openbsd")]
-+    Cancel,
-+    #[cfg(target_os = "openbsd")]
-+    OpenBsdResult(Result<(), String>),
-     TogglePopup,
-     OpenSettings,
-     Zbus(Result<(), zbus::Error>),
-@@ -107,6 +117,10 @@ impl cosmic::Application for Power {
-                 subsurface_id: window::Id::unique(),
-                 token_tx: None,
-                 popup: Option::default(),
-+                #[cfg(target_os = "openbsd")]
-+                pending: None,
-+                #[cfg(target_os = "openbsd")]
-+                power_error: None,
-             },
-             Task::none(),
-         )
-@@ -119,6 +133,11 @@ impl cosmic::Application for Power {
-     fn update(&mut self, message: Self::Message) -> app::Task<Self::Message> {
-         match message {
-             Message::TogglePopup => {
-+                #[cfg(target_os = "openbsd")]
-+                {
-+                    self.pending = None;
-+                    self.power_error = None;
-+                }
-                 if let Some(p) = self.popup.take() {
-                     return cosmic::surface::surface_task(cosmic::surface::action::destroy_popup(
-                         p,
-@@ -154,6 +173,38 @@ impl cosmic::Application for Power {
-                     tracing::error!("Wayland tx is None");
-                 }
-             }
-+            #[cfg(target_os = "openbsd")]
-+            Message::Action(action) => {
-+                if matches!(action,
-+                    PowerAction::LogOut |
-+                    PowerAction::Restart |
-+                    PowerAction::Shutdown
-+                ) {
-+                    self.pending = Some(action);
-+                    self.power_error = None;
-+                }
-+            }
-+            #[cfg(target_os = "openbsd")]
-+            Message::Confirm => {
-+                if let Some(action) = self.pending.take() {
-+                    return Task::perform(
-+                        openbsd_action(action),
-+                        |result| cosmic::action::app(Message::OpenBsdResult(result)),
-+                    );
-+                }
-+            }
-+            #[cfg(target_os = "openbsd")]
-+            Message::Cancel => {
-+                self.pending = None;
-+            }
-+            #[cfg(target_os = "openbsd")]
-+            Message::OpenBsdResult(result) => {
-+                if let Err(error) = result {
-+                    tracing::error!(%error, "OpenBSD power action failed");
-+                    self.power_error = Some(error);
-+                }
-+            }
-+            #[cfg(not(target_os = "openbsd"))]
-             Message::Action(action) => match action {
-                 PowerAction::LogOut => {
-                     if let Err(err) = process::Command::new("cosmic-osd").arg("log-out").spawn() {
-@@ -183,6 +234,11 @@ impl cosmic::Application for Power {
-             Message::Closed(id) => {
-                 if self.popup == Some(id) {
-                     self.popup = None;
-+                    #[cfg(target_os = "openbsd")]
-+                    {
-+                        self.pending = None;
-+                        self.power_error = None;
-+                    }
-                 }
-             }
-             Message::Token(u) => match u {
-@@ -226,6 +282,55 @@ impl cosmic::Application for Power {
-             ..
-         } = theme::active().cosmic().spacing;
- 
-+        #[cfg(target_os = "openbsd")]
-+        if self.popup == Some(id) {
-+            let content = if let Some(action) = self.pending {
-+                let label = match action {
-+                    PowerAction::LogOut => "Log out of Sway?",
-+                    PowerAction::Restart => "Restart OpenBSD?",
-+                    PowerAction::Shutdown => "Power off OpenBSD?",
-+                    _ => "Confirm action?",
-+                };
-+
-+                column![
-+                    text::body(label),
-+                    text::body("Save your work before continuing."),
-+                    menu_button(text::body("Cancel"))
-+                        .on_press(Message::Cancel),
-+                    menu_button(text::body("Confirm"))
-+                        .on_press(Message::Confirm),
-+                ]
-+            } else {
-+                let mut menu = column![
-+                    menu_button(row![
-+                        text_icon("system-log-out-symbolic", 24),
-+                        text::body("Log out"),
-+                    ].spacing(8))
-+                        .on_press(Message::Action(PowerAction::LogOut)),
-+                    menu_button(row![
-+                        text_icon("system-reboot-symbolic", 24),
-+                        text::body("Restart"),
-+                    ].spacing(8))
-+                        .on_press(Message::Action(PowerAction::Restart)),
-+                    menu_button(row![
-+                        text_icon("system-shutdown-symbolic", 24),
-+                        text::body("Power off"),
-+                    ].spacing(8))
-+                        .on_press(Message::Action(PowerAction::Shutdown)),
-+                ];
-+
-+                if let Some(error) = &self.power_error {
-+                    menu = menu.push(text::body(error.as_str()));
-+                }
-+
-+                menu
-+            };
-+
-+            return self.core.applet.popup_container(
-+                content.spacing(8).padding(8)
-+            ).into();
-+        }
-+
-         if matches!(self.popup, Some(p) if p == id) {
-             let settings = menu_button(text::body(fl!("settings"))).on_press(Message::OpenSettings);
- 
-@@ -383,3 +488,36 @@ async fn log_out() -> zbus::Result<()> {
-     }
-     Ok(())
- }
-+
-+
-+#[cfg(target_os = "openbsd")]
-+async fn openbsd_action(action: PowerAction) -> Result<(), String> {
-+    let mut command = match action {
-+        PowerAction::LogOut => {
-+            let socket = std::env::var_os("COSMIC_SWAY_SOCKET")
-+                .ok_or("Sway socket is unavailable")?;
-+            let mut cmd = process::Command::new("/usr/local/bin/swaymsg");
-+            cmd.arg("-s").arg(socket).arg("exit");
-+            cmd
-+        }
-+        PowerAction::Restart => {
-+            let mut cmd = process::Command::new("/sbin/shutdown");
-+            cmd.args(["-r", "now"]);
-+            cmd
-+        }
-+        PowerAction::Shutdown => {
-+            let mut cmd = process::Command::new("/sbin/shutdown");
-+            cmd.args(["-p", "now"]);
-+            cmd
-+        }
-+        _ => return Err("Action not supported on OpenBSD".into()),
-+    };
-+
-+    let result = command.output().await.map_err(|e| e.to_string())?;
-+
-+    if result.status.success() {
-+        Ok(())
-+    } else {
-+        Err(String::from_utf8_lossy(&result.stderr).into_owned())
-+    }
-+}
-diff --git a/cosmic-applet-workspaces/Cargo.toml b/cosmic-applet-workspaces/Cargo.toml
-index 857b668d..e604b8da 100644
---- a/cosmic-applet-workspaces/Cargo.toml
-+++ b/cosmic-applet-workspaces/Cargo.toml
-@@ -17,3 +17,6 @@ tokio.workspace = true
- i18n-embed.workspace = true
- i18n-embed-fl.workspace = true
- rust-embed.workspace = true
-+
-+[target.'cfg(target_os = "openbsd")'.dependencies]
-+serde_json = "1"
-diff --git a/cosmic-applet-workspaces/src/lib.rs b/cosmic-applet-workspaces/src/lib.rs
-index 3cd335a1..da7d8dab 100644
---- a/cosmic-applet-workspaces/src/lib.rs
-+++ b/cosmic-applet-workspaces/src/lib.rs
-@@ -6,6 +6,8 @@ mod components;
- mod config;
- mod localize;
- mod wayland;
-+#[cfg(target_os = "openbsd")]
-+mod sway;
- mod wayland_subscription;
- 
- use localize::localize;
-@@ -15,5 +17,10 @@ use crate::components::app;
- pub fn run() -> cosmic::iced::Result {
-     localize();
- 
-+    #[cfg(target_os = "openbsd")]
-+    if std::env::var_os("COSMIC_SWAY_SOCKET").is_some() {
-+        return sway::run();
-+    }
-+
-     app::run()
- }
-diff --git a/cosmic-panel-button/src/lib.rs b/cosmic-panel-button/src/lib.rs
-index fe411f82..79023494 100644
---- a/cosmic-panel-button/src/lib.rs
-+++ b/cosmic-panel-button/src/lib.rs
-@@ -168,19 +168,25 @@ impl cosmic::Application for Button {
-                     )
-                 )
-             {
--                cosmic::Element::from(
--                    self.core.applet.applet_tooltip::<Msg>(
--                        self.icon_button_from_handle(
--                            cosmic::widget::icon::from_name(self.desktop.icon.clone().unwrap())
--                                .handle(),
--                        )
--                        .on_press_down(Msg::Press),
--                        self.desktop.name.clone(),
--                        false,
--                        Msg::Surface,
--                        None,
--                    ),
-+                let button = self.icon_button_from_handle(
-+                    cosmic::widget::icon::from_name(self.desktop.icon.clone().unwrap())
-+                        .handle(),
-                 )
-+                .on_press_down(Msg::Press);
-+
-+                if cfg!(target_os = "openbsd") {
-+                    button.into()
-+                } else {
-+                    cosmic::Element::from(
-+                        self.core.applet.applet_tooltip::<Msg>(
-+                            button,
-+                            self.desktop.name.clone(),
-+                            false,
-+                            Msg::Surface,
-+                            None,
-+                        ),
-+                    )
-+                }
-             } else {
-                 let content = row!(
-                     self.core.applet.text(&self.desktop.name),
 diff --git a/cosmic-app-list/src/sway.rs b/cosmic-app-list/src/sway.rs
 new file mode 100644
 index 00000000..b04878f5
@@ -1072,20 +512,391 @@ index 00000000..b04878f5
 +        Some(cosmic::applet::style())
 +    }
 +}
+diff --git a/cosmic-app-list/src/wayland_handler.rs b/cosmic-app-list/src/wayland_handler.rs
+index 03c16973..2ad3d2c4 100644
+--- a/cosmic-app-list/src/wayland_handler.rs
++++ b/cosmic-app-list/src/wayland_handler.rs
+@@ -492,8 +492,17 @@ impl AppData {
+             capturer: self.screencopy_state.capturer().clone(),
+         };
+         std::thread::spawn(move || {
+-            let name = c"app-list-screencopy";
+-            let Ok(fd) = rustix::fs::memfd_create(name, rustix::fs::MemfdFlags::CLOEXEC) else {
++            #[cfg(not(target_os = "openbsd"))]
++            let fd = rustix::fs::memfd_create(
++                c"app-list-screencopy",
++                rustix::fs::MemfdFlags::CLOEXEC,
++            );
++
++            #[cfg(target_os = "openbsd")]
++            let fd = tempfile::tempfile()
++                .map(std::os::fd::OwnedFd::from);
++
++            let Ok(fd) = fd else {
+                 tracing::error!("Failed to get fd for capture");
+                 return;
+             };
+diff --git a/cosmic-applet-audio/src/lib.rs b/cosmic-applet-audio/src/lib.rs
+index 38b93e1e..2d8dc6b6 100644
+--- a/cosmic-applet-audio/src/lib.rs
++++ b/cosmic-applet-audio/src/lib.rs
+@@ -4,6 +4,8 @@
+ mod localize;
+ mod model;
+ mod mouse_area;
++#[cfg(target_os = "openbsd")]
++mod sndio;
+ 
+ use crate::localize::localize;
+ use config::{AudioAppletConfig, amplification_sink, amplification_source};
+@@ -146,6 +148,8 @@ pub enum Message {
+     Rectangle(RectangleUpdate<u32>),
+     SetDefaultSink(usize),
+     SetDefaultSource(usize),
++    #[cfg(target_os = "openbsd")]
++    SndioState(sndio::Snapshot),
+     SetSinkVolume(u32),
+     SetSourceVolume(u32),
+     Subscription(audio_client::Event),
+@@ -269,6 +273,10 @@ impl cosmic::Application for Audio {
+         (
+             Self {
+                 core,
++                #[cfg(target_os = "openbsd")]
++                max_sink_volume: 100,
++                #[cfg(target_os = "openbsd")]
++                max_source_volume: 100,
+                 ..Default::default()
+             },
+             Task::none(),
+@@ -315,14 +323,14 @@ impl cosmic::Application for Audio {
+                             let new_id = window::Id::unique();
+                             app.popup.replace(new_id);
+ 
+-                            (app.max_sink_volume, app.sink_breakpoints) = if amplification_sink() {
++                            (app.max_sink_volume, app.sink_breakpoints) = if !cfg!(target_os = "openbsd") && amplification_sink() {
+                                 (150, &[100][..])
+                             } else {
+                                 (100, &[][..])
+                             };
+ 
+                             (app.max_source_volume, app.source_breakpoints) =
+-                                if amplification_source() {
++                                if !cfg!(target_os = "openbsd") && amplification_source() {
+                                     (150, &[100][..])
+                                 } else {
+                                     (100, &[][..])
+@@ -364,11 +372,23 @@ impl cosmic::Application for Audio {
+                     IsOpen::Input
+                 }
+             }
++            #[cfg(target_os = "openbsd")]
++            Message::SndioState(state) => {
++                self.model.update_sndio(&state);
++            }
+             Message::Subscription(message) => {
+                 self.model.update(message);
+             }
+ 
+             Message::SetDefaultSink(pos) => {
++                #[cfg(target_os = "openbsd")]
++                if let Some(&pos) = self.model.sinks.sorted_index.get(pos)
++                    && let Some(&node_id) = self.model.sinks.id.get(pos as usize)
++                {
++                    sndio::set_device(node_id);
++                }
++
++                #[cfg(not(target_os = "openbsd"))]
+                 if let Some(&pos) = self.model.sinks.sorted_index.get(pos)
+                     && let Some(&node_id) = self.model.sinks.id.get(pos as usize)
+                     && let Some(client) = self.audio_client.as_mut()
+@@ -391,6 +411,15 @@ impl cosmic::Application for Audio {
+             }
+ 
+             Message::ToggleSinkMute => {
++                #[cfg(target_os = "openbsd")]
++                {
++                    let mute = !self.model.active_sink.mute;
++                    if sndio::set_mute("output.mute", mute) {
++                        self.model.active_sink.mute = mute;
++                    }
++                }
++
++                #[cfg(not(target_os = "openbsd"))]
+                 if let Some(ref mut client) = self.audio_client {
+                     futures::executor::block_on(async {
+                         _ = client.conn.sink_mute_toggle().await;
+@@ -399,6 +428,15 @@ impl cosmic::Application for Audio {
+             }
+ 
+             Message::ToggleSourceMute => {
++                #[cfg(target_os = "openbsd")]
++                {
++                    let mute = !self.model.active_source.mute;
++                    if sndio::set_mute("input.mute", mute) {
++                        self.model.active_source.mute = mute;
++                    }
++                }
++
++                #[cfg(not(target_os = "openbsd"))]
+                 if let Some(ref mut client) = self.audio_client {
+                     futures::executor::block_on(async {
+                         _ = client.conn.source_mute_toggle().await;
+@@ -407,10 +445,18 @@ impl cosmic::Application for Audio {
+             }
+ 
+             Message::SetSinkVolume(volume) => {
++                #[cfg(target_os = "openbsd")]
++                let volume = volume.min(100);
++                #[cfg(target_os = "openbsd")]
++                if !sndio::set_volume("output.level", volume) {
++                    return Task::none();
++                }
++
+                 self.applied_sink_volume
+                     .store(volume, atomic::Ordering::Relaxed);
+                 self.model.active_sink.volume = volume;
+                 self.model.active_sink.volume_text = volume.to_string();
++                #[cfg(not(target_os = "openbsd"))]
+                 if let Some(mut client) = self.audio_client.take() {
+                     let volume = Arc::clone(&self.applied_sink_volume);
+                     return cosmic::Task::future(async move {
+@@ -425,10 +471,18 @@ impl cosmic::Application for Audio {
+             }
+ 
+             Message::SetSourceVolume(volume) => {
++                #[cfg(target_os = "openbsd")]
++                let volume = volume.min(100);
++                #[cfg(target_os = "openbsd")]
++                if !sndio::set_volume("input.level", volume) {
++                    return Task::none();
++                }
++
+                 self.applied_source_volume
+                     .store(volume, atomic::Ordering::Relaxed);
+                 self.model.active_source.volume = volume;
+                 self.model.active_source.volume_text = volume.to_string();
++                #[cfg(not(target_os = "openbsd"))]
+                 if let Some(mut client) = self.audio_client.take() {
+                     let volume = Arc::clone(&self.applied_source_volume);
+                     return cosmic::Task::future(async move {
+@@ -567,6 +621,7 @@ impl cosmic::Application for Audio {
+             }),
+             mpris_subscription::mpris_subscription(0).map(Message::Mpris),
+             activation_token_subscription(0).map(Message::Token),
++            #[cfg(not(target_os = "openbsd"))]
+             Subscription::run(|| {
+                 iced::stream::channel(
+                     1,
+@@ -610,6 +665,22 @@ impl cosmic::Application for Audio {
+                     },
+                 )
+             }),
++            #[cfg(target_os = "openbsd")]
++            Subscription::run(|| {
++                iced::stream::channel(
++                    1,
++                    move |mut emitter: futures::channel::mpsc::Sender<_>| async move {
++                        loop {
++                            if let Some(state) = sndio::Snapshot::read().await {
++                                if emitter.send(Message::SndioState(state)).await.is_err() {
++                                    break;
++                                }
++                            }
++                            tokio::time::sleep(Duration::from_secs(1)).await;
++                        }
++                    },
++                )
++            }),
+             rectangle_tracker_subscription(0).map(|update| Message::Rectangle(update.1)),
+         ])
+     }
+@@ -724,8 +795,10 @@ impl cosmic::Application for Audio {
+             .width(Length::FillPortion(5))
+             .breakpoints(self.source_breakpoints);
+ 
+-            column![
+-                padded_control(
++            let show_input =
++                cfg!(not(target_os = "openbsd")) || source.is_some();
++
++            let mut controls = column![padded_control(
+                     row![
+                         button::icon(
+                             icon::from_name(self.output_icon_name())
+@@ -743,8 +816,10 @@ impl cosmic::Application for Audio {
+                     ]
+                     .spacing(12)
+                     .align_y(Alignment::Center)
+-                ),
+-                padded_control(
++                )];
++
++            if show_input {
++                controls = controls.push(padded_control(
+                     row![
+                         button::icon(
+                             icon::from_name(self.input_icon_name())
+@@ -762,9 +837,11 @@ impl cosmic::Application for Audio {
+                     ]
+                     .spacing(12)
+                     .align_y(Alignment::Center)
+-                ),
+-                padded_control(divider::horizontal::default()).padding([space_xxs, space_s]),
+-                revealer(
++                ));
++            }
++
++            controls = controls.push(padded_control(divider::horizontal::default()).padding([space_xxs, space_s]));
++            controls = controls.push(revealer(
+                     self.is_open == IsOpen::Output,
+                     fl!("output"),
+                     match sink {
+@@ -774,8 +851,10 @@ impl cosmic::Application for Audio {
+                     &self.model.sinks.sorted_display,
+                     Message::OutputToggle,
+                     Message::SetDefaultSink,
+-                ),
+-                revealer(
++                ));
++
++            if show_input {
++                controls = controls.push(revealer(
+                     self.is_open == IsOpen::Input,
+                     fl!("input"),
+                     match source {
+@@ -785,8 +864,10 @@ impl cosmic::Application for Audio {
+                     &self.model.sources.sorted_display,
+                     Message::InputToggle,
+                     Message::SetDefaultSource,
+-                )
+-            ]
++                ));
++            }
++
++            controls
+             .align_x(Alignment::Start)
+         };
+ 
+diff --git a/cosmic-applet-audio/src/model.rs b/cosmic-applet-audio/src/model.rs
+index 42c76b3c..e7fb42bb 100644
+--- a/cosmic-applet-audio/src/model.rs
++++ b/cosmic-applet-audio/src/model.rs
+@@ -391,3 +391,79 @@ fn node_name(route: &str, node: &str) -> Arc<str> {
+     }
+     .into()
+ }
++
++
++#[cfg(target_os = "openbsd")]
++impl Model {
++    pub fn update_sndio(&mut self, state: &crate::sndio::Snapshot) {
++        fn add_node(
++            nodes: &mut Nodes,
++            id: u32,
++            name: &str,
++            volume: u32,
++            mute: bool,
++        ) {
++            nodes.balance.push(None);
++            nodes.card_profile_device.push(None);
++            nodes.description.push(name.to_owned());
++            nodes.devices.push(None);
++            nodes.display.push(Arc::from(name));
++            nodes.mute.push(mute);
++            nodes.name.push(name.to_owned());
++            nodes.id.push(id);
++            nodes.volume.push(volume);
++        }
++
++        self.sinks = Nodes::default();
++
++        for device in &state.devices {
++            let selected = device.id == state.active_device;
++
++            add_node(
++                &mut self.sinks,
++                device.id,
++                &device.name,
++                if selected { state.output_volume } else { 0 },
++                selected && state.output_mute,
++            );
++        }
++
++        self.sinks.active = self.sinks.id.iter()
++            .position(|id| *id == state.active_device);
++
++        self.sinks.dropdown_sort();
++        self.default_sink = Some(state.active_device);
++
++        self.active_sink = ActiveNode {
++            volume: state.output_volume,
++            volume_text: state.output_volume.to_string(),
++            mute: state.output_mute,
++        };
++
++        self.sources = Nodes::default();
++        self.default_source = None;
++        self.active_source = ActiveNode::default();
++
++        if let (Some(volume), Some(mute)) =
++            (state.input_volume, state.input_mute)
++        {
++            add_node(
++                &mut self.sources,
++                state.active_device,
++                "sndio input",
++                volume,
++                mute,
++            );
++
++            self.sources.active = Some(0);
++            self.sources.dropdown_sort();
++            self.default_source = Some(state.active_device);
++
++            self.active_source = ActiveNode {
++                volume,
++                volume_text: volume.to_string(),
++                mute,
++            };
++        }
++    }
++}
 diff --git a/cosmic-applet-audio/src/sndio.rs b/cosmic-applet-audio/src/sndio.rs
 new file mode 100644
-index 00000000..3c86da81
+index 00000000..89d78d7c
 --- /dev/null
 +++ b/cosmic-applet-audio/src/sndio.rs
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,129 @@
 +// SPDX-License-Identifier: GPL-3.0-only
++
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct Device {
++    pub id: u32,
++    pub name: String,
++}
 +
 +#[derive(Clone, Debug, PartialEq, Eq)]
 +pub struct Snapshot {
 +    pub output_volume: u32,
 +    pub output_mute: bool,
-+    pub input_volume: u32,
-+    pub input_mute: bool,
++    pub input_volume: Option<u32>,
++    pub input_mute: Option<bool>,
++    pub active_device: u32,
++    pub devices: Vec<Device>,
++}
++
++fn parse_device(value: &str) -> Option<(u32, Option<&str>)> {
++    let value = value.trim();
++
++    if let Some((id, name)) = value.split_once('(') {
++        Some((
++            id.parse().ok()?,
++            name.strip_suffix(')').filter(|name| !name.is_empty()),
++        ))
++    } else {
++        Some((value.parse().ok()?, None))
++    }
 +}
 +
 +impl Snapshot {
@@ -1115,11 +926,49 @@ index 00000000..3c86da81
 +            )
 +        };
 +
++        let (active_device, active_name) = get("server.device")
++            .and_then(parse_device)
++            .unwrap_or((0, None));
++
++        let mut devices = Vec::new();
++
++        if let Ok(info) = tokio::process::Command::new("/usr/bin/sndioctl")
++            .args(["-i", "server.device"])
++            .output()
++            .await
++        {
++            if info.status.success() {
++                let text = String::from_utf8_lossy(&info.stdout);
++
++                for line in text.lines() {
++                    if let Some(list) = line.strip_prefix("server.device=") {
++                        for entry in list.split(',') {
++                            if let Some((id, Some(name))) = parse_device(entry) {
++                                devices.push(Device {
++                                    id,
++                                    name: name.to_owned(),
++                                });
++                            }
++                        }
++                    }
++                }
++            }
++        }
++
++        if !devices.iter().any(|device| device.id == active_device) {
++            devices.push(Device {
++                id: active_device,
++                name: active_name.unwrap_or("sndio output").to_owned(),
++            });
++        }
++
 +        Some(Self {
 +            output_volume: volume("output.level")?,
-+            output_mute: get("output.mute")? == "1",
-+            input_volume: volume("input.level")?,
-+            input_mute: get("input.mute")? == "1",
++            output_mute: get("output.mute").unwrap_or("0") == "1",
++            input_volume: volume("input.level"),
++            input_mute: get("input.mute").map(|value| value == "1"),
++            active_device,
++            devices,
 +        })
 +    }
 +}
@@ -1138,15 +987,70 @@ index 00000000..3c86da81
 +}
 +
 +pub fn set_volume(name: &str, volume: u32) -> bool {
-+    write_control(
-+        name,
-+        &format!("{:.3}", volume.min(100) as f32 / 100.0),
-+    )
++    write_control(name, &format!("{:.3}", volume.min(100) as f32 / 100.0))
 +}
 +
 +pub fn set_mute(name: &str, mute: bool) -> bool {
 +    write_control(name, if mute { "1" } else { "0" })
 +}
++
++pub fn set_device(id: u32) -> bool {
++    write_control("server.device", &id.to_string())
++}
+diff --git a/cosmic-applet-network/Cargo.toml b/cosmic-applet-network/Cargo.toml
+index ece16476..4b6db8ff 100644
+--- a/cosmic-applet-network/Cargo.toml
++++ b/cosmic-applet-network/Cargo.toml
+@@ -5,7 +5,6 @@ edition = "2024"
+ license = "GPL-3.0-or-later"
+ 
+ [dependencies]
+-async-fn-stream = "0.3"
+ futures.workspace = true
+ futures-util.workspace = true
+ i18n-embed-fl.workspace = true
+@@ -23,7 +22,10 @@ tokio.workspace = true
+ tracing-log.workspace = true
+ tracing-subscriber.workspace = true
+ tracing.workspace = true
++
++[target.'cfg(not(target_os = "openbsd"))'.dependencies]
++nmrs = "3.5.2"
++async-fn-stream = "0.3"
+ indexmap = "2.13.0"
+ secure-string = "0.3.0"
+ uuid = { version = "1.21.0", features = ["v4"] }
+-nmrs = "3.5.2"
+diff --git a/cosmic-applet-network/src/lib.rs b/cosmic-applet-network/src/lib.rs
+index f1ce1c6e..8be9681e 100644
+--- a/cosmic-applet-network/src/lib.rs
++++ b/cosmic-applet-network/src/lib.rs
+@@ -1,12 +1,24 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ 
++#[cfg(not(target_os = "openbsd"))]
+ mod app;
++
++#[cfg(not(target_os = "openbsd"))]
+ mod config;
++
++#[cfg(target_os = "openbsd")]
++mod openbsd;
++
+ mod localize;
+ 
+ use crate::localize::localize;
+ 
+ pub fn run() -> cosmic::iced::Result {
+     localize();
+-    app::run()
++
++    #[cfg(target_os = "openbsd")]
++    return openbsd::run();
++
++    #[cfg(not(target_os = "openbsd"))]
++    return app::run();
+ }
 diff --git a/cosmic-applet-network/src/openbsd.rs b/cosmic-applet-network/src/openbsd.rs
 new file mode 100644
 index 00000000..7f836941
@@ -1362,6 +1266,236 @@ index 00000000..7f836941
 +        Some(cosmic::applet::style())
 +    }
 +}
+diff --git a/cosmic-applet-power/src/lib.rs b/cosmic-applet-power/src/lib.rs
+index 3bdfbb13..e97fe79e 100644
+--- a/cosmic-applet-power/src/lib.rs
++++ b/cosmic-applet-power/src/lib.rs
+@@ -50,6 +50,10 @@ struct Power {
+     popup: Option<window::Id>,
+     token_tx: Option<calloop::channel::Sender<TokenRequest>>,
+     subsurface_id: window::Id,
++    #[cfg(target_os = "openbsd")]
++    pending: Option<PowerAction>,
++    #[cfg(target_os = "openbsd")]
++    power_error: Option<String>,
+ }
+ 
+ #[derive(Debug, Clone, Copy)]
+@@ -77,6 +81,12 @@ impl PowerAction {
+ #[derive(Debug, Clone)]
+ enum Message {
+     Action(PowerAction),
++    #[cfg(target_os = "openbsd")]
++    Confirm,
++    #[cfg(target_os = "openbsd")]
++    Cancel,
++    #[cfg(target_os = "openbsd")]
++    OpenBsdResult(Result<(), String>),
+     TogglePopup,
+     OpenSettings,
+     Zbus(Result<(), zbus::Error>),
+@@ -107,6 +117,10 @@ impl cosmic::Application for Power {
+                 subsurface_id: window::Id::unique(),
+                 token_tx: None,
+                 popup: Option::default(),
++                #[cfg(target_os = "openbsd")]
++                pending: None,
++                #[cfg(target_os = "openbsd")]
++                power_error: None,
+             },
+             Task::none(),
+         )
+@@ -119,6 +133,11 @@ impl cosmic::Application for Power {
+     fn update(&mut self, message: Self::Message) -> app::Task<Self::Message> {
+         match message {
+             Message::TogglePopup => {
++                #[cfg(target_os = "openbsd")]
++                {
++                    self.pending = None;
++                    self.power_error = None;
++                }
+                 if let Some(p) = self.popup.take() {
+                     return cosmic::surface::surface_task(cosmic::surface::action::destroy_popup(
+                         p,
+@@ -154,6 +173,38 @@ impl cosmic::Application for Power {
+                     tracing::error!("Wayland tx is None");
+                 }
+             }
++            #[cfg(target_os = "openbsd")]
++            Message::Action(action) => {
++                if matches!(action,
++                    PowerAction::LogOut |
++                    PowerAction::Restart |
++                    PowerAction::Shutdown
++                ) {
++                    self.pending = Some(action);
++                    self.power_error = None;
++                }
++            }
++            #[cfg(target_os = "openbsd")]
++            Message::Confirm => {
++                if let Some(action) = self.pending.take() {
++                    return Task::perform(
++                        openbsd_action(action),
++                        |result| cosmic::action::app(Message::OpenBsdResult(result)),
++                    );
++                }
++            }
++            #[cfg(target_os = "openbsd")]
++            Message::Cancel => {
++                self.pending = None;
++            }
++            #[cfg(target_os = "openbsd")]
++            Message::OpenBsdResult(result) => {
++                if let Err(error) = result {
++                    tracing::error!(%error, "OpenBSD power action failed");
++                    self.power_error = Some(error);
++                }
++            }
++            #[cfg(not(target_os = "openbsd"))]
+             Message::Action(action) => match action {
+                 PowerAction::LogOut => {
+                     if let Err(err) = process::Command::new("cosmic-osd").arg("log-out").spawn() {
+@@ -183,6 +234,11 @@ impl cosmic::Application for Power {
+             Message::Closed(id) => {
+                 if self.popup == Some(id) {
+                     self.popup = None;
++                    #[cfg(target_os = "openbsd")]
++                    {
++                        self.pending = None;
++                        self.power_error = None;
++                    }
+                 }
+             }
+             Message::Token(u) => match u {
+@@ -226,6 +282,55 @@ impl cosmic::Application for Power {
+             ..
+         } = theme::active().cosmic().spacing;
+ 
++        #[cfg(target_os = "openbsd")]
++        if self.popup == Some(id) {
++            let content = if let Some(action) = self.pending {
++                let label = match action {
++                    PowerAction::LogOut => "Log out of Sway?",
++                    PowerAction::Restart => "Restart OpenBSD?",
++                    PowerAction::Shutdown => "Power off OpenBSD?",
++                    _ => "Confirm action?",
++                };
++
++                column![
++                    text::body(label),
++                    text::body("Save your work before continuing."),
++                    menu_button(text::body("Cancel"))
++                        .on_press(Message::Cancel),
++                    menu_button(text::body("Confirm"))
++                        .on_press(Message::Confirm),
++                ]
++            } else {
++                let mut menu = column![
++                    menu_button(row![
++                        text_icon("system-log-out-symbolic", 24),
++                        text::body("Log out"),
++                    ].spacing(8))
++                        .on_press(Message::Action(PowerAction::LogOut)),
++                    menu_button(row![
++                        text_icon("system-reboot-symbolic", 24),
++                        text::body("Restart"),
++                    ].spacing(8))
++                        .on_press(Message::Action(PowerAction::Restart)),
++                    menu_button(row![
++                        text_icon("system-shutdown-symbolic", 24),
++                        text::body("Power off"),
++                    ].spacing(8))
++                        .on_press(Message::Action(PowerAction::Shutdown)),
++                ];
++
++                if let Some(error) = &self.power_error {
++                    menu = menu.push(text::body(error.as_str()));
++                }
++
++                menu
++            };
++
++            return self.core.applet.popup_container(
++                content.spacing(8).padding(8)
++            ).into();
++        }
++
+         if matches!(self.popup, Some(p) if p == id) {
+             let settings = menu_button(text::body(fl!("settings"))).on_press(Message::OpenSettings);
+ 
+@@ -383,3 +488,36 @@ async fn log_out() -> zbus::Result<()> {
+     }
+     Ok(())
+ }
++
++
++#[cfg(target_os = "openbsd")]
++async fn openbsd_action(action: PowerAction) -> Result<(), String> {
++    let mut command = match action {
++        PowerAction::LogOut => {
++            let socket = std::env::var_os("COSMIC_SWAY_SOCKET")
++                .ok_or("Sway socket is unavailable")?;
++            let mut cmd = process::Command::new("/usr/local/bin/swaymsg");
++            cmd.arg("-s").arg(socket).arg("exit");
++            cmd
++        }
++        PowerAction::Restart => {
++            let mut cmd = process::Command::new("/sbin/shutdown");
++            cmd.args(["-r", "now"]);
++            cmd
++        }
++        PowerAction::Shutdown => {
++            let mut cmd = process::Command::new("/sbin/shutdown");
++            cmd.args(["-p", "now"]);
++            cmd
++        }
++        _ => return Err("Action not supported on OpenBSD".into()),
++    };
++
++    let result = command.output().await.map_err(|e| e.to_string())?;
++
++    if result.status.success() {
++        Ok(())
++    } else {
++        Err(String::from_utf8_lossy(&result.stderr).into_owned())
++    }
++}
+diff --git a/cosmic-applet-workspaces/Cargo.toml b/cosmic-applet-workspaces/Cargo.toml
+index 857b668d..e604b8da 100644
+--- a/cosmic-applet-workspaces/Cargo.toml
++++ b/cosmic-applet-workspaces/Cargo.toml
+@@ -17,3 +17,6 @@ tokio.workspace = true
+ i18n-embed.workspace = true
+ i18n-embed-fl.workspace = true
+ rust-embed.workspace = true
++
++[target.'cfg(target_os = "openbsd")'.dependencies]
++serde_json = "1"
+diff --git a/cosmic-applet-workspaces/src/lib.rs b/cosmic-applet-workspaces/src/lib.rs
+index 3cd335a1..da7d8dab 100644
+--- a/cosmic-applet-workspaces/src/lib.rs
++++ b/cosmic-applet-workspaces/src/lib.rs
+@@ -6,6 +6,8 @@ mod components;
+ mod config;
+ mod localize;
+ mod wayland;
++#[cfg(target_os = "openbsd")]
++mod sway;
+ mod wayland_subscription;
+ 
+ use localize::localize;
+@@ -15,5 +17,10 @@ use crate::components::app;
+ pub fn run() -> cosmic::iced::Result {
+     localize();
+ 
++    #[cfg(target_os = "openbsd")]
++    if std::env::var_os("COSMIC_SWAY_SOCKET").is_some() {
++        return sway::run();
++    }
++
+     app::run()
+ }
 diff --git a/cosmic-applet-workspaces/src/sway.rs b/cosmic-applet-workspaces/src/sway.rs
 new file mode 100644
 index 00000000..80adeb17
@@ -1554,3 +1688,45 @@ index 00000000..80adeb17
 +        Some(cosmic::applet::style())
 +    }
 +}
+diff --git a/cosmic-panel-button/src/lib.rs b/cosmic-panel-button/src/lib.rs
+index fe411f82..79023494 100644
+--- a/cosmic-panel-button/src/lib.rs
++++ b/cosmic-panel-button/src/lib.rs
+@@ -168,19 +168,25 @@ impl cosmic::Application for Button {
+                     )
+                 )
+             {
+-                cosmic::Element::from(
+-                    self.core.applet.applet_tooltip::<Msg>(
+-                        self.icon_button_from_handle(
+-                            cosmic::widget::icon::from_name(self.desktop.icon.clone().unwrap())
+-                                .handle(),
+-                        )
+-                        .on_press_down(Msg::Press),
+-                        self.desktop.name.clone(),
+-                        false,
+-                        Msg::Surface,
+-                        None,
+-                    ),
++                let button = self.icon_button_from_handle(
++                    cosmic::widget::icon::from_name(self.desktop.icon.clone().unwrap())
++                        .handle(),
+                 )
++                .on_press_down(Msg::Press);
++
++                if cfg!(target_os = "openbsd") {
++                    button.into()
++                } else {
++                    cosmic::Element::from(
++                        self.core.applet.applet_tooltip::<Msg>(
++                            button,
++                            self.desktop.name.clone(),
++                            false,
++                            Msg::Surface,
++                            None,
++                        ),
++                    )
++                }
+             } else {
+                 let content = row!(
+                     self.core.applet.text(&self.desktop.name),
