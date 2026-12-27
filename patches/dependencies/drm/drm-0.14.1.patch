@@ -1,0 +1,24 @@
+--- a/src/node/mod.rs
++++ b/src/node/mod.rs
+@@ -364,8 +364,19 @@
+ 
+     let old_id = minor(dev);
+     let id_mask = 0b11_1111;
+-    let id = old_id & id_mask + ty.minor_base();
+-    let path = PathBuf::from(format!("/dev/dri/{}{}", ty.minor_name_prefix(), id));
++    let id = (old_id & id_mask) + ty.minor_base();
++
++    #[cfg(target_os = "openbsd")]
++    let prefix = match ty {
++        NodeType::Primary => "card",
++        NodeType::Control => "controlD",
++        NodeType::Render => "renderD",
++    };
++
++    #[cfg(not(target_os = "openbsd"))]
++    let prefix = ty.minor_name_prefix();
++
++    let path = PathBuf::from(format!("/dev/dri/{}{}", prefix, id));
+     if path.exists() {
+         return Ok(path);
+     }

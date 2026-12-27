@@ -1,0 +1,32 @@
+diff --git a/src/wayland/drm_syncobj/mod.rs b/src/wayland/drm_syncobj/mod.rs
+index 7340c18e..51fd371e 100644
+--- a/src/wayland/drm_syncobj/mod.rs
++++ b/src/wayland/drm_syncobj/mod.rs
+@@ -69,6 +69,9 @@ pub use sync_point::*;
+ /// Test if DRM device supports `syncobj_eventfd`.
+ // Similar to test used in Mutter
+ pub fn supports_syncobj_eventfd(device: &DrmDeviceFd) -> bool {
++    if cfg!(target_os = "openbsd") {
++        return false;
++    }
+     // Pass device as placeholder for eventfd as well, since `drm_ffi` requires
+     // a valid fd.
+     match drm_ffi::syncobj::eventfd(device.as_fd(), 0, 0, device.as_fd(), false) {
+diff --git a/src/wayland/drm_syncobj/sync_point.rs b/src/wayland/drm_syncobj/sync_point.rs
+index 52d6cf3b..e3f6b522 100644
+--- a/src/wayland/drm_syncobj/sync_point.rs
++++ b/src/wayland/drm_syncobj/sync_point.rs
+@@ -123,7 +123,13 @@ impl DrmSyncPoint {
+         self.point
+     }
+ 
++    #[cfg(target_os = "openbsd")]
++    pub fn eventfd(&self) -> io::Result<Arc<OwnedFd>> {
++        Err(io::ErrorKind::Unsupported.into())
++    }
++
+     /// Create an eventfd that will be signaled by the syncpoint
++    #[cfg(not(target_os = "openbsd"))]
+     pub fn eventfd(&self) -> io::Result<Arc<OwnedFd>> {
+         let fd = rustix::event::eventfd(
+             0,
