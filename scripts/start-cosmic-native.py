@@ -16,6 +16,7 @@ panel_log = home / "cosmic-native-panel.log"
 
 compositor = None
 panel = None
+background = None
 
 def stop_signal(signum, frame):
     raise SystemExit(0)
@@ -67,6 +68,17 @@ try:
 
         time.sleep(1)
 
+        bg_bin = home / "cosmic-dev/cosmic-bg/target/debug/cosmic-bg"
+
+        if bg_bin.is_file():
+            with (home / "cosmic-native-bg.log").open("w") as bg_log:
+                background = subprocess.Popen(
+                    [str(bg_bin)],
+                    env=env,
+                    stdout=bg_log,
+                    stderr=subprocess.STDOUT,
+                )
+
         with panel_log.open("w") as log:
             panel = subprocess.Popen(
                 [sys.executable,
@@ -81,4 +93,5 @@ try:
 
 finally:
     stop_process(panel)
+    stop_process(background)
     stop_process(compositor)
