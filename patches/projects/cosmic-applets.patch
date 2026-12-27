@@ -537,7 +537,7 @@ index 03c16973..2ad3d2c4 100644
                  return;
              };
 diff --git a/cosmic-applet-audio/src/lib.rs b/cosmic-applet-audio/src/lib.rs
-index 38b93e1e..2d8dc6b6 100644
+index 38b93e1e..ab52c61b 100644
 --- a/cosmic-applet-audio/src/lib.rs
 +++ b/cosmic-applet-audio/src/lib.rs
 @@ -4,6 +4,8 @@
@@ -610,15 +610,50 @@ index 38b93e1e..2d8dc6b6 100644
                  if let Some(&pos) = self.model.sinks.sorted_index.get(pos)
                      && let Some(&node_id) = self.model.sinks.id.get(pos as usize)
                      && let Some(client) = self.audio_client.as_mut()
-@@ -391,6 +411,15 @@ impl cosmic::Application for Audio {
+@@ -391,6 +411,50 @@ impl cosmic::Application for Audio {
              }
  
              Message::ToggleSinkMute => {
 +                #[cfg(target_os = "openbsd")]
 +                {
-+                    let mute = !self.model.active_sink.mute;
-+                    if sndio::set_mute("output.mute", mute) {
-+                        self.model.active_sink.mute = mute;
++                    if let Some(id) = self.model.default_sink {
++                        let software = self.model.sndio_hardware_mute.is_none()
++                            || self.model.sndio_software_muted.contains(&id);
++
++                        if software {
++                            let current = self.model.active_sink.volume;
++                            let volume = if current == 0 {
++                                self.model.sndio_restore_volumes
++                                    .get(&id).copied().unwrap_or(50)
++                            } else {
++                                0
++                            };
++
++                            if sndio::set_volume("output.level", volume) {
++                                if current > 0 {
++                                    self.model.sndio_restore_volumes
++                                        .insert(id, current);
++                                    self.model.sndio_software_muted.insert(id);
++                                } else {
++                                    self.model.sndio_software_muted.remove(&id);
++                                }
++
++                                self.applied_sink_volume
++                                    .store(volume, atomic::Ordering::Relaxed);
++                                self.model.active_sink.volume = volume;
++                                self.model.active_sink.volume_text =
++                                    volume.to_string();
++                                self.model.active_sink.mute = volume == 0
++                                    || self.model.sndio_hardware_mute
++                                        .unwrap_or(false);
++                            }
++                        } else {
++                            let mute = !self.model.active_sink.mute;
++                            if sndio::set_mute("output.mute", mute) {
++                                self.model.sndio_hardware_mute = Some(mute);
++                                self.model.active_sink.mute = mute;
++                            }
++                        }
 +                    }
 +                }
 +
@@ -626,7 +661,7 @@ index 38b93e1e..2d8dc6b6 100644
                  if let Some(ref mut client) = self.audio_client {
                      futures::executor::block_on(async {
                          _ = client.conn.sink_mute_toggle().await;
-@@ -399,6 +428,15 @@ impl cosmic::Application for Audio {
+@@ -399,6 +463,15 @@ impl cosmic::Application for Audio {
              }
  
              Message::ToggleSourceMute => {
@@ -642,7 +677,7 @@ index 38b93e1e..2d8dc6b6 100644
                  if let Some(ref mut client) = self.audio_client {
                      futures::executor::block_on(async {
                          _ = client.conn.source_mute_toggle().await;
-@@ -407,10 +445,18 @@ impl cosmic::Application for Audio {
+@@ -407,10 +480,31 @@ impl cosmic::Application for Audio {
              }
  
              Message::SetSinkVolume(volume) => {
@@ -653,6 +688,19 @@ index 38b93e1e..2d8dc6b6 100644
 +                    return Task::none();
 +                }
 +
++                #[cfg(target_os = "openbsd")]
++                if let Some(id) = self.model.default_sink {
++                    if volume > 0 {
++                        self.model.sndio_restore_volumes.insert(id, volume);
++                        self.model.sndio_software_muted.remove(&id);
++                    }
++
++                    self.model.active_sink.mute = self.model
++                        .sndio_hardware_mute.unwrap_or(volume == 0)
++                        || (volume == 0
++                            && self.model.sndio_software_muted.contains(&id));
++                }
++
                  self.applied_sink_volume
                      .store(volume, atomic::Ordering::Relaxed);
                  self.model.active_sink.volume = volume;
@@ -661,7 +709,7 @@ index 38b93e1e..2d8dc6b6 100644
                  if let Some(mut client) = self.audio_client.take() {
                      let volume = Arc::clone(&self.applied_sink_volume);
                      return cosmic::Task::future(async move {
-@@ -425,10 +471,18 @@ impl cosmic::Application for Audio {
+@@ -425,10 +519,18 @@ impl cosmic::Application for Audio {
              }
  
              Message::SetSourceVolume(volume) => {
@@ -680,7 +728,7 @@ index 38b93e1e..2d8dc6b6 100644
                  if let Some(mut client) = self.audio_client.take() {
                      let volume = Arc::clone(&self.applied_source_volume);
                      return cosmic::Task::future(async move {
-@@ -567,6 +621,7 @@ impl cosmic::Application for Audio {
+@@ -567,6 +669,7 @@ impl cosmic::Application for Audio {
              }),
              mpris_subscription::mpris_subscription(0).map(Message::Mpris),
              activation_token_subscription(0).map(Message::Token),
@@ -688,7 +736,7 @@ index 38b93e1e..2d8dc6b6 100644
              Subscription::run(|| {
                  iced::stream::channel(
                      1,
-@@ -610,6 +665,22 @@ impl cosmic::Application for Audio {
+@@ -610,6 +713,22 @@ impl cosmic::Application for Audio {
                      },
                  )
              }),
@@ -711,7 +759,7 @@ index 38b93e1e..2d8dc6b6 100644
              rectangle_tracker_subscription(0).map(|update| Message::Rectangle(update.1)),
          ])
      }
-@@ -724,8 +795,10 @@ impl cosmic::Application for Audio {
+@@ -724,8 +843,10 @@ impl cosmic::Application for Audio {
              .width(Length::FillPortion(5))
              .breakpoints(self.source_breakpoints);
  
@@ -724,7 +772,7 @@ index 38b93e1e..2d8dc6b6 100644
                      row![
                          button::icon(
                              icon::from_name(self.output_icon_name())
-@@ -743,8 +816,10 @@ impl cosmic::Application for Audio {
+@@ -743,8 +864,10 @@ impl cosmic::Application for Audio {
                      ]
                      .spacing(12)
                      .align_y(Alignment::Center)
@@ -737,7 +785,7 @@ index 38b93e1e..2d8dc6b6 100644
                      row![
                          button::icon(
                              icon::from_name(self.input_icon_name())
-@@ -762,9 +837,11 @@ impl cosmic::Application for Audio {
+@@ -762,9 +885,11 @@ impl cosmic::Application for Audio {
                      ]
                      .spacing(12)
                      .align_y(Alignment::Center)
@@ -752,7 +800,7 @@ index 38b93e1e..2d8dc6b6 100644
                      self.is_open == IsOpen::Output,
                      fl!("output"),
                      match sink {
-@@ -774,8 +851,10 @@ impl cosmic::Application for Audio {
+@@ -774,8 +899,10 @@ impl cosmic::Application for Audio {
                      &self.model.sinks.sorted_display,
                      Message::OutputToggle,
                      Message::SetDefaultSink,
@@ -765,7 +813,7 @@ index 38b93e1e..2d8dc6b6 100644
                      self.is_open == IsOpen::Input,
                      fl!("input"),
                      match source {
-@@ -785,8 +864,10 @@ impl cosmic::Application for Audio {
+@@ -785,8 +912,10 @@ impl cosmic::Application for Audio {
                      &self.model.sources.sorted_display,
                      Message::InputToggle,
                      Message::SetDefaultSource,
@@ -779,10 +827,23 @@ index 38b93e1e..2d8dc6b6 100644
          };
  
 diff --git a/cosmic-applet-audio/src/model.rs b/cosmic-applet-audio/src/model.rs
-index 42c76b3c..e7fb42bb 100644
+index 42c76b3c..313bfbeb 100644
 --- a/cosmic-applet-audio/src/model.rs
 +++ b/cosmic-applet-audio/src/model.rs
-@@ -391,3 +391,79 @@ fn node_name(route: &str, node: &str) -> Arc<str> {
+@@ -19,6 +19,12 @@ pub struct Model {
+     pub active_source: ActiveNode,
+     pub default_sink: Option<NodeId>,
+     pub default_source: Option<NodeId>,
++    #[cfg(target_os = "openbsd")]
++    pub sndio_hardware_mute: Option<bool>,
++    #[cfg(target_os = "openbsd")]
++    pub sndio_restore_volumes: std::collections::HashMap<u32, u32>,
++    #[cfg(target_os = "openbsd")]
++    pub sndio_software_muted: std::collections::HashSet<u32>,
+ }
+ 
+ #[derive(Debug, Default)]
+@@ -391,3 +397,92 @@ fn node_name(route: &str, node: &str) -> Arc<str> {
      }
      .into()
  }
@@ -809,6 +870,19 @@ index 42c76b3c..e7fb42bb 100644
 +            nodes.volume.push(volume);
 +        }
 +
++        self.sndio_hardware_mute = state.output_mute;
++
++        if state.output_volume > 0 {
++            self.sndio_restore_volumes
++                .insert(state.active_device, state.output_volume);
++            self.sndio_software_muted.remove(&state.active_device);
++        }
++
++        let output_mute = state.output_mute
++            .unwrap_or(state.output_volume == 0)
++            || (state.output_volume == 0
++                && self.sndio_software_muted.contains(&state.active_device));
++
 +        self.sinks = Nodes::default();
 +
 +        for device in &state.devices {
@@ -819,7 +893,7 @@ index 42c76b3c..e7fb42bb 100644
 +                device.id,
 +                &device.name,
 +                if selected { state.output_volume } else { 0 },
-+                selected && state.output_mute,
++                selected && output_mute,
 +            );
 +        }
 +
@@ -832,7 +906,7 @@ index 42c76b3c..e7fb42bb 100644
 +        self.active_sink = ActiveNode {
 +            volume: state.output_volume,
 +            volume_text: state.output_volume.to_string(),
-+            mute: state.output_mute,
++            mute: output_mute,
 +        };
 +
 +        self.sources = Nodes::default();
@@ -864,7 +938,7 @@ index 42c76b3c..e7fb42bb 100644
 +}
 diff --git a/cosmic-applet-audio/src/sndio.rs b/cosmic-applet-audio/src/sndio.rs
 new file mode 100644
-index 00000000..89d78d7c
+index 00000000..c9aaf6ef
 --- /dev/null
 +++ b/cosmic-applet-audio/src/sndio.rs
 @@ -0,0 +1,129 @@
@@ -879,7 +953,7 @@ index 00000000..89d78d7c
 +#[derive(Clone, Debug, PartialEq, Eq)]
 +pub struct Snapshot {
 +    pub output_volume: u32,
-+    pub output_mute: bool,
++    pub output_mute: Option<bool>,
 +    pub input_volume: Option<u32>,
 +    pub input_mute: Option<bool>,
 +    pub active_device: u32,
@@ -964,7 +1038,7 @@ index 00000000..89d78d7c
 +
 +        Some(Self {
 +            output_volume: volume("output.level")?,
-+            output_mute: get("output.mute").unwrap_or("0") == "1",
++            output_mute: get("output.mute").map(|value| value == "1"),
 +            input_volume: volume("input.level"),
 +            input_mute: get("input.mute").map(|value| value == "1"),
 +            active_device,
