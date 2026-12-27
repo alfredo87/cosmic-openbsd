@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+
+import os
+import re
+import sys
+import time
+import signal
+import subprocess
+from pathlib import Path
+
+home = Path.home()
+runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+
+comp_log = home / "cosmic-native-comp.log"
+panel_log = home / "cosmic-native-panel.log"
+
+compositor = None
+panel = None
+
+def stop_signal(signum, frame):
+    raise SystemExit(0)
+
+signal.signal(signal.SIGTERM, stop_signal)
+
+def stop_process(process):
+    if process is not None and process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+try:
+    with comp_log.open("w") as log:
+        compositor = subprocess.Popen(
+            [str(home / "cosmic-dev/cosmic-comp/target/debug/cosmic-comp")],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+
+        deadline = time.monotonic() + 45
+        display = None
+
+        while time.monotonic() < deadline:
+            if compositor.poll() is not None:
+                raise RuntimeError("COSMIC compositor exited")
+
+            contents = comp_log.read_text(errors="replace")
+            match = re.search(r'Listening on "([^"]+)"', contents)
+
+            if match:
+                candidate = match.group(1)
+
+                if ((runtime / candidate).is_socket()
+                        and "Creating new wl_output" in contents):
+                    display = candidate
+                    break
+
+            time.sleep(0.5)
+
+        if display is None:
+            raise RuntimeError("COSMIC display startup timed out")
+
+        env = os.environ.copy()
+        env["WAYLAND_DISPLAY"] = display
+
+        time.sleep(1)
+
+        with panel_log.open("w") as log:
+            panel = subprocess.Popen(
+                [sys.executable,
+                 str(home / ".local/bin/cosmic-session-openbsd.py")],
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+
+            while compositor.poll() is None and panel.poll() is None:
+                time.sleep(1)
+
+finally:
+    stop_process(panel)
+    stop_process(compositor)
