@@ -43,3 +43,31 @@ per-icon popup positioning remain future work.
 
 The Sway backend is a transitional implementation
 towards a complete native COSMIC desktop.
+
+## Shared desktop D-Bus session
+
+Moved D-Bus session creation above Sway so the compositor,
+COSMIC panel, applets, notification daemon and desktop
+applications share a common session bus.
+
+The panel retains a private-bus fallback when started
+outside the normal desktop session.
+
+The session launcher continues to establish the native
+Unix socket pair required by COSMIC notifications.
+
+Install the startup scripts:
+
+    install -m 755 scripts/start-cosmic.sh ~/start-cosmic.sh
+    install -m 755 scripts/start-panel-sway.sh ~/panel-start.sh
+
+Start the desktop from the physical console:
+
+    sh ~/start-cosmic.sh
+
+Verified by launching a notification test directly through
+Sway using gdbus call --session, without specifying a
+D-Bus address.
+
+The notification appeared successfully and returned ID 1.
+
