@@ -1267,7 +1267,7 @@ index 00000000..7f836941
 +    }
 +}
 diff --git a/cosmic-applet-power/src/lib.rs b/cosmic-applet-power/src/lib.rs
-index 3bdfbb13..e97fe79e 100644
+index 3bdfbb13..69308905 100644
 --- a/cosmic-applet-power/src/lib.rs
 +++ b/cosmic-applet-power/src/lib.rs
 @@ -50,6 +50,10 @@ struct Power {
@@ -1368,7 +1368,7 @@ index 3bdfbb13..e97fe79e 100644
                  }
              }
              Message::Token(u) => match u {
-@@ -226,6 +282,55 @@ impl cosmic::Application for Power {
+@@ -226,6 +282,61 @@ impl cosmic::Application for Power {
              ..
          } = theme::active().cosmic().spacing;
  
@@ -1376,7 +1376,13 @@ index 3bdfbb13..e97fe79e 100644
 +        if self.popup == Some(id) {
 +            let content = if let Some(action) = self.pending {
 +                let label = match action {
-+                    PowerAction::LogOut => "Log out of Sway?",
++                    PowerAction::LogOut => {
++                        if std::env::var_os("COSMIC_NATIVE_LOGOUT_SOCKET").is_some() {
++                            "Log out of COSMIC?"
++                        } else {
++                            "Log out of Sway?"
++                        }
++                    },
 +                    PowerAction::Restart => "Restart OpenBSD?",
 +                    PowerAction::Shutdown => "Power off OpenBSD?",
 +                    _ => "Confirm action?",
@@ -1424,7 +1430,7 @@ index 3bdfbb13..e97fe79e 100644
          if matches!(self.popup, Some(p) if p == id) {
              let settings = menu_button(text::body(fl!("settings"))).on_press(Message::OpenSettings);
  
-@@ -383,3 +488,36 @@ async fn log_out() -> zbus::Result<()> {
+@@ -383,3 +494,40 @@ async fn log_out() -> zbus::Result<()> {
      }
      Ok(())
  }
@@ -1434,11 +1440,15 @@ index 3bdfbb13..e97fe79e 100644
 +async fn openbsd_action(action: PowerAction) -> Result<(), String> {
 +    let mut command = match action {
 +        PowerAction::LogOut => {
-+            let socket = std::env::var_os("COSMIC_SWAY_SOCKET")
-+                .ok_or("Sway socket is unavailable")?;
-+            let mut cmd = process::Command::new("/usr/local/bin/swaymsg");
-+            cmd.arg("-s").arg(socket).arg("exit");
-+            cmd
++            if std::env::var_os("COSMIC_NATIVE_LOGOUT_SOCKET").is_some() {
++                process::Command::new("cosmic-openbsd-logout")
++            } else {
++                let socket = std::env::var_os("COSMIC_SWAY_SOCKET")
++                    .ok_or("Sway socket is unavailable")?;
++                let mut cmd = process::Command::new("/usr/local/bin/swaymsg");
++                cmd.arg("-s").arg(socket).arg("exit");
++                cmd
++            }
 +        }
 +        PowerAction::Restart => {
 +            let mut cmd = process::Command::new("/sbin/shutdown");

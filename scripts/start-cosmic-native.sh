@@ -31,4 +31,12 @@ unset SWAYSOCK COSMIC_SWAY_SOCKET DBUS_SESSION_BUS_ADDRESS
 
 mkdir -p "$XDG_CONFIG_HOME"
 
+# Preserve the preceding session logs for startup diagnostics.
+for name in cosmic-native-comp cosmic-native-panel cosmic-native-bg cosmic-notifications
+do
+    if [ -f "$HOME/$name.log" ]; then
+        mv -f "$HOME/$name.log" "$HOME/$name.log.previous"
+    fi
+done
+
 exec dbus-run-session -- python3 "$HOME/start-cosmic-native.py"

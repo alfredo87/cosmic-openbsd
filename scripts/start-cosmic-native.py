@@ -6,6 +6,8 @@ import sys
 import time
 import signal
 import subprocess
+import socket
+import tempfile
 from pathlib import Path
 
 home = Path.home()
@@ -32,7 +34,18 @@ def stop_process(process):
             process.kill()
             process.wait()
 
+logout_dir = tempfile.TemporaryDirectory(
+    prefix="cosmic-logout-", dir=runtime
+)
+logout_path = Path(logout_dir.name) / "request"
+logout_listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+
 try:
+    logout_listener.bind(str(logout_path))
+    logout_listener.listen(1)
+    logout_listener.settimeout(1)
+    os.environ["COSMIC_NATIVE_LOGOUT_SOCKET"] = str(logout_path)
+
     with comp_log.open("w") as log:
         compositor = subprocess.Popen(
             [str(home / "cosmic-dev/cosmic-comp/target/debug/cosmic-comp")],
@@ -89,9 +102,20 @@ try:
             )
 
             while compositor.poll() is None and panel.poll() is None:
-                time.sleep(1)
+                try:
+                    conn, _ = logout_listener.accept()
+                except socket.timeout:
+                    continue
+
+                conn.close()
+                print("Native COSMIC logout requested", flush=True)
+                break
 
 finally:
-    stop_process(panel)
-    stop_process(background)
-    stop_process(compositor)
+    try:
+        stop_process(panel)
+        stop_process(background)
+        stop_process(compositor)
+    finally:
+        logout_listener.close()
+        logout_dir.cleanup()

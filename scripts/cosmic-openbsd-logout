@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+
+import os
+import socket
+import sys
+
+path = os.environ.get("COSMIC_NATIVE_LOGOUT_SOCKET")
+
+if not path:
+    sys.exit("Native COSMIC logout socket is unavailable.")
+
+try:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(3)
+        sock.connect(path)
+except OSError as err:
+    sys.exit(f"COSMIC logout failed: {err}")
