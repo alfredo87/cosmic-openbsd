@@ -1,0 +1,35 @@
+diff --git a/src/utils/iced/mod.rs b/src/utils/iced/mod.rs
+index 2bfe888d..acb59a39 100644
+--- a/src/utils/iced/mod.rs
++++ b/src/utils/iced/mod.rs
+@@ -211,6 +211,9 @@ impl<P: Program + Send + Clone + 'static> Clone for IcedElementInternal<P> {
+             .insert_source(executor, move |message, _, _| {
+                 let _ = tx.send(message);
+             })
++            .map_err(|err| {
++                tracing::warn!(error = %err.error, "Failed to register Iced executor");
++            })
+             .ok();
+ 
+         if !self.state.is_queue_empty() {
+@@ -280,7 +283,9 @@ impl<P: Program + Send + 'static> fmt::Debug for IcedElementInternal<P> {
+ 
+ impl<P: Program + Send + 'static> Drop for IcedElementInternal<P> {
+     fn drop(&mut self) {
+-        self.handle.remove(self.executor_token.take().unwrap());
++        if let Some(token) = self.executor_token.take() {
++            self.handle.remove(token);
++        }
+     }
+ }
+ 
+@@ -312,6 +317,9 @@ impl<P: Program + Send + 'static> IcedElement<P> {
+             .insert_source(executor, move |message, _, _| {
+                 let _ = tx.send(message);
+             })
++            .map_err(|err| {
++                tracing::warn!(error = %err.error, "Failed to register Iced executor");
++            })
+             .ok();
+ 
+         let mut internal = IcedElementInternal {

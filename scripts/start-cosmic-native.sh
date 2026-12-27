@@ -14,6 +14,8 @@ fi
 export PATH="$HOME/.local/bin:$PATH"
 export XDG_DATA_DIRS=/usr/local/share:/usr/share
 export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=COSMIC
+export XDG_SESSION_DESKTOP=cosmic
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/run/user/$(id -u)}"
 export XDG_CONFIG_HOME="$HOME/cosmic-kms-config"
 

@@ -79,6 +79,19 @@ try:
         env = os.environ.copy()
         env["WAYLAND_DISPLAY"] = display
 
+        # Supply the discovered display to D-Bus activated services.
+        activation = subprocess.run(
+            ["/usr/local/bin/dbus-update-activation-environment",
+             "WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP",
+             "XDG_SESSION_DESKTOP", "XDG_SESSION_TYPE",
+             "XDG_CONFIG_HOME", "XDG_DATA_DIRS", "PATH"],
+            env=env,
+        )
+        if activation.returncode != 0:
+            print("Warning: D-Bus activation environment update failed",
+                  file=sys.stderr)
+
+
         time.sleep(1)
 
         bg_bin = home / "cosmic-dev/cosmic-bg/target/debug/cosmic-bg"
