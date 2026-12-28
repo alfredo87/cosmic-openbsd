@@ -56,6 +56,11 @@ Status as of 28 December 2026:
 | COSMIC Greeter | Working |
 | PAM authentication | Working |
 | Graphical login after reboot | Working |
+| Native BSD screen-lock authentication | Experimentally verified |
+| Graphical screen locking and unlocking | Experimentally verified |
+| Locker failure recovery | Tested successfully |
+| Automatic idle locking | Pending |
+| Authentication security review | Pending |
 | Automated installation | Pending |
 | Clean-install reproducibility | Pending |
 
@@ -82,6 +87,7 @@ COSMIC Compositor and COSMIC Greeter.
 - [Native desktop portals](docs/native-portals-2026-12-27.md)
 - [Software mute and volume restoration](docs/native-audio-mute-2026-12-27.md)
 - [28 December — Native graphical login](docs/native-greeter-2026-12-28.md)
+- [28 December — Native screen locking](docs/native-lock-2026-12-28.md)
 - [Tested greeter build environment](docs/greeter-build-environment-2026-12-28.txt)
 
 ## Building and testing

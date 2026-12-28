@@ -1,3 +1,39 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index f9f2570..89a2412 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1305,6 +1305,7 @@ dependencies = [
+  "xdg",
+  "xkb-data",
+  "zbus 6.5.0",
++ "zeroize",
+ ]
+ 
+ [[package]]
+@@ -8606,6 +8607,12 @@ dependencies = [
+  "synstructure",
+ ]
+ 
++[[package]]
++name = "zeroize"
++version = "1.9.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e"
++
+ [[package]]
+ name = "zerotrie"
+ version = "0.2.5"
+diff --git a/Cargo.toml b/Cargo.toml
+index d3d2eb9..025d06e 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -181,3 +181,6 @@ cosmic-protocols = { git = "https://github.com/pop-os/cosmic-protocols//", rev =
+ # cosmic-theme = { path = "../libcosmic/cosmic-theme" }
+ # iced_futures = { path = "../libcosmic/iced/futures" }
+ # iced_winit = { path = "../libcosmic/iced/winit" }
++
++[target.'cfg(target_os = "openbsd")'.dependencies]
++zeroize = "=1.9.0"
 diff --git a/src/greeter.rs b/src/greeter.rs
 index 8847bcd..5f1a8b0 100644
 --- a/src/greeter.rs
@@ -15,6 +51,196 @@ index 8847bcd..5f1a8b0 100644
          let img = self
              .common
              .surface_images
+diff --git a/src/locker.rs b/src/locker.rs
+index 372653c..47d293c 100644
+--- a/src/locker.rs
++++ b/src/locker.rs
+@@ -149,6 +149,37 @@ pub fn pam_thread(username: String, conversation: Conversation) -> Result<(), pa
+     Ok(())
+ }
+ 
++#[cfg(target_os = "openbsd")]
++fn native_auth_thread(mut conversation: Conversation) -> Result<(), String> {
++    futures::executor::block_on(async {
++        conversation.msg_tx
++            .send(cosmic::Action::App(
++                common::Message::Prompt(
++                    "Password:".to_string(),
++                    true,
++                    Some(String::new()),
++                ).into(),
++            ))
++            .await
++    })
++    .map_err(|_| fl!("auth-error-default"))?;
++
++    let password = zeroize::Zeroizing::new(
++        conversation.value_rx
++            .blocking_recv()
++            .ok_or_else(|| fl!("auth-error-default"))?,
++    );
++
++    match crate::platform::auth::authenticate(password.as_bytes()) {
++        Ok(true) => Ok(()),
++        Ok(false) => Err(fl!("auth-error-credentials")),
++        Err(err) => {
++            tracing::warn!("native authentication helper failed: {}", err);
++            Err(fl!("auth-error-default"))
++        }
++    }
++}
++
+ pub struct Conversation {
+     msg_tx: futures::channel::mpsc::Sender<cosmic::Action<Message>>,
+     value_rx: mpsc::Receiver<String>,
+@@ -916,6 +947,7 @@ impl cosmic::Application for App {
+                         return Task::none();
+                     }
+ 
++                    #[cfg(not(target_os = "openbsd"))]
+                     let username = self.flags.user_data.name.clone();
+                     let (locked_task, locked_handle) =
+                         cosmic::task::stream(cosmic::iced::stream::channel(
+@@ -941,6 +973,7 @@ impl cosmic::Application for App {
+ 
+                                 let pam_future = async {
+                                     loop {
++                                        #[cfg(not(target_os = "openbsd"))]
+                                         let attempt_start = tokio::time::Instant::now();
+                                         let (value_tx, value_rx) = mpsc::channel(16);
+                                         msg_tx
+@@ -949,16 +982,28 @@ impl cosmic::Application for App {
+                                             .unwrap();
+ 
+                                         let pam_res = {
++                                            #[cfg(not(target_os = "openbsd"))]
+                                             let username = username.clone();
++
+                                             let msg_tx = msg_tx.clone();
++
+                                             task::spawn_blocking(move || {
+-                                                pam_thread(
+-                                                    username,
+-                                                    Conversation { msg_tx, value_rx },
+-                                                )
++                                                let conversation =
++                                                    Conversation { msg_tx, value_rx };
++
++                                                #[cfg(target_os = "openbsd")]
++                                                {
++                                                    native_auth_thread(conversation)
++                                                }
++
++                                                #[cfg(not(target_os = "openbsd"))]
++                                                {
++                                                    pam_thread(username, conversation)
++                                                        .map_err(|err| pam_error_to_message(&err))
++                                                }
+                                             })
+                                             .await
+-                                            .unwrap()
++                                            .unwrap_or_else(|_| Err(fl!("auth-error-default")))
+                                         };
+ 
+                                         match pam_res {
+@@ -974,15 +1019,21 @@ impl cosmic::Application for App {
+                                                 tracing::warn!("authentication error: {}", err);
+                                                 msg_tx
+                                                     .send(cosmic::Action::App(Message::Error(
+-                                                        pam_error_to_message(&err),
++                                                        err,
+                                                     )))
+                                                     .await
+                                                     .unwrap();
+                                             }
+                                         }
+ 
+-                                        let retry_at = attempt_start + PAM_MIN_ATTEMPT_DURATION;
+-                                        tokio::time::sleep_until(retry_at).await;
++                                        #[cfg(target_os = "openbsd")]
++                                        tokio::time::sleep(Duration::from_secs(2)).await;
++
++                                        #[cfg(not(target_os = "openbsd"))]
++                                        {
++                                            let retry_at = attempt_start + PAM_MIN_ATTEMPT_DURATION;
++                                            tokio::time::sleep_until(retry_at).await;
++                                        }
+                                     }
+                                 };
+ 
+@@ -1117,6 +1168,38 @@ impl cosmic::Application for App {
+                     return self.common.dropdown_blur_rects(false);
+                 }
+             }
++            #[cfg(target_os = "openbsd")]
++            Message::Submit(value) => {
++                use zeroize::Zeroize;
++
++                let mut value = value;
++
++                if value.is_empty()
++                    || self.authenticating
++                    || !matches!(self.state, State::Locked { .. })
++                {
++                    value.zeroize();
++                    return Task::none();
++                }
++
++                if let Some(value_tx) = self.value_tx_opt.take() {
++                    self.common.error_opt = None;
++                    self.authenticating = true;
++
++                    return cosmic::task::future(async move {
++                        match value_tx.send(value).await {
++                            Ok(()) => Message::None,
++                            Err(mut err) => {
++                                err.0.zeroize();
++                                Message::Error(fl!("auth-error-default"))
++                            }
++                        }
++                    });
++                }
++
++                value.zeroize();
++            }
++            #[cfg(not(target_os = "openbsd"))]
+             Message::Submit(value) => {
+                 if value.is_empty() {
+                     return Task::none();
+@@ -1230,8 +1313,31 @@ impl cosmic::Application for App {
+     }
+ 
+     /// Creates a view after each update.
+-    fn view_window(&self, _surface_id: SurfaceId) -> Element<'_, Self::Message> {
+-        widget::space::horizontal().into()
++    fn view_window(&self, surface_id: SurfaceId) -> Element<'_, Self::Message> {
++        #[cfg(target_os = "openbsd")]
++        {
++            if self.common.subsurface_outputs.contains_key(&surface_id) {
++                return self.menu(surface_id);
++            }
++
++            let img = self
++                .common
++                .surface_images
++                .get(&surface_id)
++                .unwrap_or(&self.common.fallback_background);
++
++            widget::image(img)
++                .content_fit(iced::ContentFit::Cover)
++                .width(Length::Fill)
++                .height(Length::Fill)
++                .into()
++        }
++
++        #[cfg(not(target_os = "openbsd"))]
++        {
++            let _ = surface_id;
++            widget::space::horizontal().into()
++        }
+     }
+ 
+     fn subscription(&self) -> Subscription<Self::Message> {
 diff --git a/src/main.rs b/src/main.rs
 index 9520cc2..a48d7d7 100644
 --- a/src/main.rs
@@ -41,15 +267,87 @@ index 54bfd3f..36eb9c0 100644
 +
 +#[cfg(target_os = "openbsd")]
 +pub use openbsd::*;
+diff --git a/src/platform/openbsd/auth.rs b/src/platform/openbsd/auth.rs
+new file mode 100644
+index 0000000..70daba3
+--- /dev/null
++++ b/src/platform/openbsd/auth.rs
+@@ -0,0 +1,64 @@
++// SPDX-License-Identifier: GPL-3.0-only
++
++use std::io::{self, Write};
++use std::process::{Command, Stdio};
++use std::thread;
++use std::time::{Duration, Instant};
++
++const AUTH_HELPER: &str =
++    "/usr/local/libexec/cosmic-auth-native-test";
++
++pub fn authenticate(password: &[u8]) -> io::Result<bool> {
++    if password.is_empty()
++        || password.len() > 1022
++        || password.contains(&0)
++    {
++        return Ok(false);
++    }
++
++    let mut child = Command::new(AUTH_HELPER)
++        .stdin(Stdio::piped())
++        .stdout(Stdio::null())
++        .stderr(Stdio::null())
++        .spawn()?;
++
++    let write_result = match child.stdin.take() {
++        Some(mut stdin) => stdin.write_all(password),
++        None => Err(io::Error::new(
++            io::ErrorKind::BrokenPipe,
++            "Authentication pipe unavailable",
++        )),
++    };
++
++    if let Err(err) = write_result {
++        let _ = child.kill();
++        let _ = child.wait();
++        return Err(err);
++    }
++
++    let deadline = Instant::now() + Duration::from_secs(45);
++
++    loop {
++        match child.try_wait() {
++            Ok(Some(status)) => return Ok(status.success()),
++            Ok(None) => {}
++            Err(err) => {
++                let _ = child.kill();
++                let _ = child.wait();
++                return Err(err);
++            }
++        }
++
++        if Instant::now() >= deadline {
++            let _ = child.kill();
++            let _ = child.wait();
++
++            return Err(io::Error::new(
++                io::ErrorKind::TimedOut,
++                "Authentication helper timed out",
++            ));
++        }
++
++        thread::sleep(Duration::from_millis(50));
++    }
++}
 diff --git a/src/platform/openbsd/mod.rs b/src/platform/openbsd/mod.rs
 new file mode 100644
-index 0000000..e620e3b
+index 0000000..11e79bc
 --- /dev/null
 +++ b/src/platform/openbsd/mod.rs
-@@ -0,0 +1,3 @@
+@@ -0,0 +1,5 @@
 +// SPDX-License-Identifier: GPL-3.0-only
 +
 +pub mod time;
++
++pub mod auth;
 diff --git a/src/platform/openbsd/time.rs b/src/platform/openbsd/time.rs
 new file mode 100644
 index 0000000..c095043

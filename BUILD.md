@@ -140,6 +140,37 @@ See the recorded build environment:
 
     docs/greeter-build-environment-2026-12-28.txt
 
+## Experimental native screen locking
+
+The cumulative COSMIC Greeter patch includes an
+OpenBSD-specific BSD Authentication backend and
+graphical lockscreen rendering corrections.
+
+The additional Rust dependency is zeroize 1.9.0,
+recorded in the patched Cargo.lock.
+
+The tested authentication helper source is:
+
+    helpers/cosmic-auth-native-test.c
+
+The helper is restricted to UID 1000 and requires
+a separate security review before deployment.
+
+Native locking, incorrect password rejection,
+correct password authentication, locker replacement
+and desktop restoration were successfully tested.
+
+The temporary privileged helper was removed after
+testing. Do not initiate experimental screen locking
+without a reviewed and functioning authentication
+backend and an independent recovery connection.
+
+No automatic privileged helper installation is provided.
+
+See:
+
+    docs/native-lock-2026-12-28.md
+
 ## Testing
 
 Two development paths are available:
