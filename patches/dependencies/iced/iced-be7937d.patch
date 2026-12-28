@@ -1,0 +1,45 @@
+diff --git a/wgpu/src/window.rs b/wgpu/src/window.rs
+index af90dd78..68a69c53 100644
+--- a/wgpu/src/window.rs
++++ b/wgpu/src/window.rs
+@@ -8,12 +8,27 @@ mod x11;
+ pub use compositor::Compositor;
+ pub use wgpu::Surface;
+ 
+-#[cfg(all(unix, not(target_os = "macos"), not(target_os = "redox")))]
++#[cfg(all(
++    unix,
++    not(target_os = "macos"),
++    not(target_os = "redox"),
++    not(target_os = "openbsd")
++))]
+ use rustix::fs::{major, minor};
+-#[cfg(all(unix, not(target_os = "macos"), not(target_os = "redox")))]
++#[cfg(all(
++    unix,
++    not(target_os = "macos"),
++    not(target_os = "redox"),
++    not(target_os = "openbsd")
++))]
+ use std::{fs::File, io::Read, path::PathBuf};
+ 
+-#[cfg(all(unix, not(target_os = "macos"), not(target_os = "redox")))]
++#[cfg(all(
++    unix,
++    not(target_os = "macos"),
++    not(target_os = "redox"),
++    not(target_os = "openbsd")
++))]
+ fn ids_from_dev(dev: u64) -> Option<(u16, u16)> {
+     let path = PathBuf::from(format!(
+         "/sys/dev/char/{}:{}/device",
+@@ -39,3 +54,9 @@ fn ids_from_dev(dev: u64) -> Option<(u16, u16)> {
+ 
+     Some((vendor, device))
+ }
++
++// OpenBSD does not expose Linux sysfs GPU identification.
++#[cfg(target_os = "openbsd")]
++fn ids_from_dev<T>(_dev: T) -> Option<(u16, u16)> {
++    None
++}

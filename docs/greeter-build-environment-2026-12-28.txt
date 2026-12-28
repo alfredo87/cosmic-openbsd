@@ -1,0 +1,32 @@
+COSMIC OpenBSD graphical login milestone
+Tested: 2026-12-28
+
+OpenBSD 8.0 GENERIC.MP#27 amd64
+
+rustc 1.98.1 (48a229cea 2026-09-01) (built from a source tarball)
+cargo 1.98.1 (797e8a9bc 2026-08-05) (built from a source tarball)
+Python 3.14.11
+
+cage-0.3.0          Wayland kiosk
+dbus-1.16.2p1v0     message bus system
+dbus-daemon-launch-helper-1.16.2 DBus setuid helper for starting system services
+greetd-0.10.3p6     wayland login manager daemon
+libevdev-openbsd-20231111p0 minimal set of libevedev functions for Wayland on OpenBSD
+openpam-20241220p0  Pluggable Authentication Module
+seatd-0.9.3p0       minimal seat management daemon and universal library
+sway-1.12           i3-compatible Wayland compositor
+swaybg-1.2.2        background setter for Wayland
+wayland-1.26.0      Display server protocol
+wayland-protocols-1.49 Wayland protocols
+wlroots-0.20.1v0    modular Wayland compositor library (0.20)
+wmenu-0.2.0         dynamic menu for sway and wlroots based Wayland compositors
+xwayland-24.1.15    X server running as wayland application
+
+COSMIC Greeter revision:
+55719f95d277c1b2b00aee866dd4aa7ef2fb193e
+libcosmic revision:
+be7937d5c2495d002311709d0e68c3f8f845265a
+Iced revision:
+115018bfb53b32dd0088a4b948231f636b8f5f99
+COSMIC Compositor revision:
+f20de50e4124c14d55aa72ca105b59e743edae8d

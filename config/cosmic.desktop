@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=COSMIC
+Comment=COSMIC Desktop on OpenBSD
+Exec=/home/USERNAME/start-cosmic-native.sh
+Type=Application
+DesktopNames=COSMIC

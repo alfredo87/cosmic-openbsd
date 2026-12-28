@@ -1,0 +1,29 @@
+#!/bin/sh
+
+export PATH=/usr/local/bin:/usr/bin:/bin
+export XDG_DATA_DIRS=/usr/local/share:/usr/share
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=COSMIC
+export XDG_SESSION_DESKTOP=cosmic
+export XDG_RUNTIME_DIR=/var/run/greetd
+export XDG_CONFIG_HOME="$HOME/.config"
+
+export COSMIC_BACKEND=kms
+export RUST_LOG=info
+export RUST_BACKTRACE=1
+
+MESA=/usr/local/lib/cosmic-mesa
+
+export LD_LIBRARY_PATH="$MESA/lib"
+export LIBGL_DRIVERS_PATH="$MESA/lib/dri"
+
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
+unset SWAYSOCK COSMIC_SWAY_SOCKET
+unset DBUS_SESSION_BUS_ADDRESS
+unset COSMIC_NATIVE_LOGOUT_SOCKET
+
+mkdir -p "$XDG_CONFIG_HOME" || exit 1
+
+exec dbus-run-session -- \
+    /usr/local/bin/cosmic-comp \
+    /usr/local/bin/cosmic-greeter

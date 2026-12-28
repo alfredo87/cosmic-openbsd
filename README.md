@@ -3,6 +3,17 @@
 An experimental native port of the System76 COSMIC desktop
 environment to OpenBSD.
 
+## Latest milestone — 28 December 2026
+
+**Native COSMIC graphical login is working on OpenBSD.**
+
+The system now boots into COSMIC Greeter using greetd
+and the native COSMIC compositor. Users can authenticate,
+enter the native desktop, log out and return to the
+graphical greeter.
+
+Sway is no longer required for the tested native session.
+
 ## Test platform
 
 - GEEKOM A8
@@ -13,11 +24,13 @@ environment to OpenBSD.
 - Mesa 25.0.7
 - LLVM 22.1.6
 - Rust 1.98.1
-- Sway Wayland compositor
+- greetd 0.10.3p6
+- Native COSMIC compositor with KMS backend
+- Sway retained as an alternative development environment
 
 ## Progress
 
-Status as of 24 December 2026:
+Status as of 28 December 2026:
 
 | Component | Status |
 |---|---|
@@ -28,13 +41,23 @@ Status as of 24 December 2026:
 | COSMIC Launcher | Working |
 | Pop Launcher | Working with patches |
 | Mesa Wayland EGL | Built and tested |
-| COSMIC Panel | Working under Sway |
+| COSMIC Panel | Working in native session |
 | Clock and calendar | Working |
 | Panel launcher button | Working |
-| COSMIC App Library | Pending |
-| Remaining panel applets | Pending |
-| COSMIC Compositor | Pending |
-| Complete COSMIC session | Pending |
+| COSMIC App Library | Further verification required |
+| Remaining panel applets | Partial support |
+| COSMIC Compositor | Native KMS working |
+| Native wallpaper | Working |
+| Native sndio audio | Working |
+| Software mute and volume restoration | Working |
+| Desktop portals | Initial native integration |
+| Native desktop session | Working on test machine |
+| Native logout | Working |
+| COSMIC Greeter | Working |
+| PAM authentication | Working |
+| Graphical login after reboot | Working |
+| Automated installation | Pending |
+| Clean-install reproducibility | Pending |
 
 ## Approach
 
@@ -44,15 +67,47 @@ A separately compiled Wayland-enabled Mesa installation is
 used without replacing OpenBSD's original graphics libraries.
 
 The patches address platform differences in libcosmic,
-Iced, Smithay, COSMIC Panel, COSMIC Settings and Pop Launcher.
+Iced, Smithay, COSMIC Panel, COSMIC Settings, Pop Launcher,
+COSMIC Compositor and COSMIC Greeter.
+
+## Development milestones
+
+- [26 December — Boxing Day development notes](docs/boxing-day-2026.md)
+- [27 December — Development notes](docs/27-december-2026.md)
+- [Native compositor](docs/native-compositor-2026-12-27.md)
+- [Native KMS backend](docs/native-kms-2026-12-27.md)
+- [Native wallpaper](docs/native-wallpaper-2026-12-27.md)
+- [Native sndio audio](docs/native-audio-2026-12-27.md)
+- [Native logout](docs/native-logout-2026-12-27.md)
+- [Native desktop portals](docs/native-portals-2026-12-27.md)
+- [Software mute and volume restoration](docs/native-audio-mute-2026-12-27.md)
+- [28 December — Native graphical login](docs/native-greeter-2026-12-28.md)
+- [Tested greeter build environment](docs/greeter-build-environment-2026-12-28.txt)
+
+## Building and testing
+
+See [BUILD.md](BUILD.md) for build instructions and
+[the Mesa build instructions](mesa/build-instructions.md)
+for the private graphics library installation.
+
+The repository contains compatibility patches, upstream
+revision records, startup scripts and reference
+configuration files.
 
 ## Limitations
 
 This is an experimental development project, not an official
 OpenBSD or System76 release.
 
-Currently, COSMIC applications and the panel run under Sway.
-A complete native COSMIC desktop session has not yet been achieved.
+Native graphical login and desktop operation have been
+successfully tested on the GEEKOM A8.
+
+Full feature parity, wider hardware compatibility,
+clean-install reproducibility and automated packaging
+have not yet been established.
+
+Some configuration files contain machine-specific paths
+and device settings that must be adapted before use.
 
 ## Acknowledgements
 
@@ -63,7 +118,3 @@ A complete native COSMIC desktop session has not yet been achieved.
 
 All upstream software remains subject to its respective
 copyright and license terms.
-
-## Boxing Day milestone
-
-See [26 December 2026 development notes](docs/boxing-day-2026.md) for native sndio audio support and panel improvements.
