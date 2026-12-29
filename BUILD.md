@@ -171,6 +171,46 @@ See:
 
     docs/native-lock-2026-12-28.md
 
+## Native screen-lock desktop integration
+
+From the patched cosmic-applets repository:
+
+    cargo build --locked --offline -p cosmic-applet-power -j 2
+
+The experimental desktop integration uses:
+
+    scripts/cosmic-openbsd-lock
+    scripts/cosmic-openbsd-lock-supervisor
+    config/shortcuts-system_actions
+
+The launcher and supervisor are intended for ~/.local/bin
+and must retain their executable permissions.
+
+Review the launcher paths, user identity requirements and
+session configuration before use.
+
+The shortcut configuration belongs under the active
+XDG_CONFIG_HOME in:
+
+    cosmic/com.system76.CosmicSettings.Shortcuts/v1/system_actions
+
+Merge the supplied actions with any existing configuration
+rather than overwriting unrelated custom actions.
+
+Screen locking is available through the power menu and
+Super+Escape when the reviewed authentication backend
+is available.
+
+The launcher refuses to lock when the experimental
+authentication helper is absent.
+
+The privileged helper remains experimental and is not
+automatically installed.
+
+See:
+
+    docs/native-lock-integration-2026-12-29.md
+
 ## Testing
 
 Two development paths are available:
@@ -187,6 +227,10 @@ or the configured greetd graphical login.
 
 Native login, logout, repeated login and graphical
 startup after reboot have been successfully tested.
+
+Intermittent failures returning to the graphical greeter
+have also been observed. Restarting greetd restored the
+graphical login. The underlying cause remains unresolved.
 
 ## Current limitations
 

@@ -1,3 +1,4 @@
 {
     LogOut: "cosmic-openbsd-logout",
+    LockScreen: "cosmic-openbsd-lock",
 }

@@ -3,16 +3,24 @@
 An experimental native port of the System76 COSMIC desktop
 environment to OpenBSD.
 
-## Latest milestone — 28 December 2026
+## Latest milestone — 29 December 2026
 
-**Native COSMIC graphical login is working on OpenBSD.**
+**Native COSMIC screen locking is now integrated into the OpenBSD desktop.**
 
-The system now boots into COSMIC Greeter using greetd
-and the native COSMIC compositor. Users can authenticate,
-enter the native desktop, log out and return to the
-graphical greeter.
+The experimental native screen locker can be activated
+from the COSMIC power menu or by pressing Super+Escape.
+
+A dedicated launcher validates the authentication backend
+and session environment. A supervisor prevents concurrent
+locker instances.
+
+Native graphical login, desktop operation, locking and
+unlocking have been successfully tested on OpenBSD.
 
 Sway is no longer required for the tested native session.
+
+Intermittent graphical greeter recovery remains under
+investigation.
 
 ## Test platform
 
@@ -30,7 +38,7 @@ Sway is no longer required for the tested native session.
 
 ## Progress
 
-Status as of 28 December 2026:
+Status as of 29 December 2026:
 
 | Component | Status |
 |---|---|
@@ -52,13 +60,19 @@ Status as of 28 December 2026:
 | Software mute and volume restoration | Working |
 | Desktop portals | Initial native integration |
 | Native desktop session | Working on test machine |
-| Native logout | Working |
+| Native logout | Working; intermittent greeter recovery failure |
 | COSMIC Greeter | Working |
 | PAM authentication | Working |
 | Graphical login after reboot | Working |
 | Native BSD screen-lock authentication | Experimentally verified |
 | Graphical screen locking and unlocking | Experimentally verified |
 | Locker failure recovery | Tested successfully |
+| Power menu screen locking | Experimentally verified |
+| Super+Escape screen locking | Experimentally verified |
+| Concurrent locker prevention | Tested successfully |
+| Authentication helper availability checks | Tested successfully |
+| Reliable graphical session handover | Under investigation |
+| Restart and power off | Implemented; operational testing pending |
 | Automatic idle locking | Pending |
 | Authentication security review | Pending |
 | Automated installation | Pending |
@@ -88,6 +102,7 @@ COSMIC Compositor and COSMIC Greeter.
 - [Software mute and volume restoration](docs/native-audio-mute-2026-12-27.md)
 - [28 December — Native graphical login](docs/native-greeter-2026-12-28.md)
 - [28 December — Native screen locking](docs/native-lock-2026-12-28.md)
+- [29 December — Native screen-lock integration](docs/native-lock-integration-2026-12-29.md)
 - [Tested greeter build environment](docs/greeter-build-environment-2026-12-28.txt)
 
 ## Building and testing

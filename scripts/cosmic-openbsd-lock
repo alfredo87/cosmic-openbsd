@@ -1,0 +1,39 @@
+#!/bin/sh
+
+HELPER=/usr/local/libexec/cosmic-auth-native-test
+LOCKER="$HOME/cosmic-dev/cosmic-greeter/target/debug/cosmic-greeter"
+
+if [ ! -x "$HELPER" ] || [ ! -g "$HELPER" ]; then
+    echo "Native authentication helper is unavailable." >&2
+    exit 1
+fi
+
+if [ "$(stat -f '%Su:%Sg:%Sp' "$HELPER")" != "root:auth:-r-xr-sr-x" ]; then
+    echo "Unexpected authentication helper ownership or permissions." >&2
+    exit 1
+fi
+
+if [ "$(id -u)" != "1000" ]; then
+    echo "Experimental authentication requires UID 1000." >&2
+    exit 1
+fi
+
+if [ ! -x "$LOCKER" ]; then
+    echo "COSMIC locker executable is unavailable." >&2
+    exit 1
+fi
+
+if [ -z "${COSMIC_NATIVE_LOGOUT_SOCKET:-}" ] ||
+   [ -z "${WAYLAND_DISPLAY:-}" ] ||
+   [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+    echo "Native COSMIC session is unavailable." >&2
+    exit 1
+fi
+
+if [ ! -S "$COSMIC_NATIVE_LOGOUT_SOCKET" ] ||
+   [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; then
+    echo "Native COSMIC session sockets are unavailable." >&2
+    exit 1
+fi
+
+exec "$HOME/.local/bin/cosmic-openbsd-lock-supervisor" "$LOCKER"

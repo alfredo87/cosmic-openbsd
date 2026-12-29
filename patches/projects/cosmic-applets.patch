@@ -1341,7 +1341,7 @@ index 00000000..7f836941
 +    }
 +}
 diff --git a/cosmic-applet-power/src/lib.rs b/cosmic-applet-power/src/lib.rs
-index 3bdfbb13..69308905 100644
+index 3bdfbb13..3693ef90 100644
 --- a/cosmic-applet-power/src/lib.rs
 +++ b/cosmic-applet-power/src/lib.rs
 @@ -50,6 +50,10 @@ struct Power {
@@ -1391,12 +1391,20 @@ index 3bdfbb13..69308905 100644
                  if let Some(p) = self.popup.take() {
                      return cosmic::surface::surface_task(cosmic::surface::action::destroy_popup(
                          p,
-@@ -154,6 +173,38 @@ impl cosmic::Application for Power {
+@@ -154,6 +173,46 @@ impl cosmic::Application for Power {
                      tracing::error!("Wayland tx is None");
                  }
              }
 +            #[cfg(target_os = "openbsd")]
 +            Message::Action(action) => {
++                if matches!(action, PowerAction::Lock) {
++                    self.power_error = None;
++                    return Task::perform(
++                        openbsd_action(action),
++                        |result| cosmic::action::app(Message::OpenBsdResult(result)),
++                    );
++                }
++
 +                if matches!(action,
 +                    PowerAction::LogOut |
 +                    PowerAction::Restart |
@@ -1430,7 +1438,7 @@ index 3bdfbb13..69308905 100644
              Message::Action(action) => match action {
                  PowerAction::LogOut => {
                      if let Err(err) = process::Command::new("cosmic-osd").arg("log-out").spawn() {
-@@ -183,6 +234,11 @@ impl cosmic::Application for Power {
+@@ -183,6 +242,11 @@ impl cosmic::Application for Power {
              Message::Closed(id) => {
                  if self.popup == Some(id) {
                      self.popup = None;
@@ -1442,7 +1450,7 @@ index 3bdfbb13..69308905 100644
                  }
              }
              Message::Token(u) => match u {
-@@ -226,6 +282,61 @@ impl cosmic::Application for Power {
+@@ -226,6 +290,66 @@ impl cosmic::Application for Power {
              ..
          } = theme::active().cosmic().spacing;
  
@@ -1472,6 +1480,11 @@ index 3bdfbb13..69308905 100644
 +                ]
 +            } else {
 +                let mut menu = column![
++                    menu_button(row![
++                        text_icon("system-lock-screen-symbolic", 24),
++                        text::body(fl!("lock-screen")),
++                    ].spacing(8))
++                        .on_press(Message::Action(PowerAction::Lock)),
 +                    menu_button(row![
 +                        text_icon("system-log-out-symbolic", 24),
 +                        text::body("Log out"),
@@ -1504,7 +1517,7 @@ index 3bdfbb13..69308905 100644
          if matches!(self.popup, Some(p) if p == id) {
              let settings = menu_button(text::body(fl!("settings"))).on_press(Message::OpenSettings);
  
-@@ -383,3 +494,40 @@ async fn log_out() -> zbus::Result<()> {
+@@ -383,3 +507,43 @@ async fn log_out() -> zbus::Result<()> {
      }
      Ok(())
  }
@@ -1513,6 +1526,9 @@ index 3bdfbb13..69308905 100644
 +#[cfg(target_os = "openbsd")]
 +async fn openbsd_action(action: PowerAction) -> Result<(), String> {
 +    let mut command = match action {
++        PowerAction::Lock => {
++            process::Command::new("cosmic-openbsd-lock")
++        }
 +        PowerAction::LogOut => {
 +            if std::env::var_os("COSMIC_NATIVE_LOGOUT_SOCKET").is_some() {
 +                process::Command::new("cosmic-openbsd-logout")
