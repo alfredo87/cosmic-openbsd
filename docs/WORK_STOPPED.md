@@ -12,4 +12,4 @@ This is a failure of the assistant's continuity and collaboration, not evidence 
 - The next planned step was a Rust diagnostic using COSMIC's actual dependency set, including Smithay revision `5fb12b8`, followed by Smithay ownership and KMS lifecycle investigation. That work had not yet started.
 - No production COSMIC or Mesa binaries were changed during the independent diagnostic work. The test instructions specified leaving `greetd` stopped.
 
-The project may be resumed later. No technical impossibility or root cause should be inferred from this stopping decision.
+I will not continue working with OpenAI. Because the assistant failed to preserve continuity and carry the investigation forward after the conversation limit, the project died. This is not a finding that COSMIC, Rust, Smithay, Mesa, or OpenBSD cannot work together.
